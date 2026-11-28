@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>웹러너 WEB RUNNER · 뉴욕 웹스윙</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0d1016;font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+canvas{display:block;touch-action:none}
+#hud{position:fixed;left:14px;top:12px;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.6);pointer-events:none}
+#hud h1{margin:0;font-size:19px;letter-spacing:.04em;font-weight:800}
+#hud h1 span{color:#ffa62b}#hud h1 i{font-style:normal;color:#4fe3f0}
+#hud p{margin:3px 0 0;font-size:12.5px;opacity:.92}
+#stat{position:fixed;right:12px;top:12px;color:#fff;font-size:12px;text-align:right;line-height:1.5;padding:6px 10px;border-radius:10px;background:rgba(0,0,0,.38);pointer-events:none;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+#stat b{color:#ffd166}
+#speed{font-size:22px;font-weight:800;color:#fff}
+#cross{position:fixed;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;pointer-events:none;opacity:.85}
+#cross:before,#cross:after{content:"";position:absolute;background:#fff;box-shadow:0 0 3px rgba(0,0,0,.8)}
+#cross:before{left:12px;top:2px;width:2px;height:22px}#cross:after{top:12px;left:2px;height:2px;width:22px}
+#cross.lock{filter:drop-shadow(0 0 4px #ff3b4e)}#cross.lock:before,#cross.lock:after{background:#ff5b6b}
+#toast{position:fixed;left:50%;top:18%;transform:translateX(-50%);color:#fff;font-size:16px;font-weight:700;padding:8px 16px;border-radius:999px;background:rgba(20,30,70,.6);border:1px solid rgba(255,166,43,.7);opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap;text-shadow:0 1px 3px rgba(0,0,0,.5)}
+#help{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,560px);color:#eef;background:rgba(10,12,20,.82);border:1px solid rgba(255,255,255,.18);border-radius:16px;padding:16px 20px;font-size:13.5px;line-height:1.6;z-index:5;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+#help h2{margin:0 0 6px;font-size:17px}#help h2 span{color:#ffa62b}
+#help table{border-collapse:collapse;width:100%}#help td{padding:2px 6px;vertical-align:top}#help td:first-child{color:#ffd166;white-space:nowrap;font-weight:700}
+#help .go{display:block;margin:12px auto 0;padding:10px 26px;border-radius:999px;border:0;background:#d9771a;color:#fff;font-size:15px;font-weight:700;cursor:pointer}
+#help .m,#help.mobile .d{display:none}#help.mobile .m{display:table-row-group}
+#btns{position:fixed;right:12px;bottom:12px;display:flex;gap:8px;z-index:3}
+#btns button,.tb{border:1px solid rgba(255,255,255,.45);background:rgba(16,18,26,.5);color:#fff;font-size:13px;padding:8px 13px;border-radius:999px;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+#touch{display:none}
+body.touch #touch{display:block}body.touch #btns{bottom:auto;top:84px}
+#joy{position:fixed;left:22px;bottom:30px;width:132px;height:132px;border-radius:50%;background:rgba(255,255,255,.12);border:1.5px solid rgba(255,255,255,.45);touch-action:none;z-index:3}
+#knob{position:absolute;left:41px;top:41px;width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.55)}
+#act{position:fixed;right:16px;bottom:24px;width:190px;height:190px;z-index:3}
+#act button{position:absolute;border-radius:50%;border:1.5px solid rgba(255,255,255,.55);color:#fff;font-weight:800;font-size:14px;touch-action:none;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+#bSwing{right:0;bottom:0;width:96px;height:96px;background:rgba(217,119,26,.6)}
+#bShoot{right:104px;bottom:6px;width:70px;height:70px;background:rgba(20,150,165,.5)}
+#bJump{right:22px;bottom:104px;width:66px;height:66px;background:rgba(30,30,40,.5)}
+#act button.on{filter:brightness(1.6)}
+#loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;color:#fff;background:#0d1016;z-index:9;font-size:15px}
+#loading b{font-size:26px;letter-spacing:.06em;margin-bottom:8px}#loading b span{color:#ffa62b}
+#lost{display:none;position:fixed;inset:0;align-items:center;justify-content:center;color:#fff;background:rgba(0,0,0,.7);z-index:10;font-size:16px}
+body.capture #help,body.capture #toast{display:none}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+</head>
+<body>
+<div id="loading"><b><span>WEB</span> RUNNER</b><div id="lmsg">뉴욕 거리를 만드는 중…</div></div>
+<div id="lost">그래픽 메모리가 부족해 다시 불러오는 중…</div>
+<div id="hud"><h1><span>WEB</span> RUNNER <i>웹러너</i></h1><p id="sub">뉴욕 맨해튼 · 웹스윙</p></div>
+<div id="stat"><div id="speed">0 km/h</div><div id="smode"></div></div>
+<div id="cross"></div><div id="toast"></div>
+<div id="btns"><button id="bCam">시점 V</button><button id="bTime">시간 T</button><button id="bHelp">도움말 H</button></div>
+<div id="touch"><div id="joy"><div id="knob"></div></div><div id="act"><button id="bSwing">스윙</button><button id="bShoot">웹</button><button id="bJump">점프</button></div></div>
+<div id="help"><h2><span>웹러너</span>(WEB RUNNER) 조작법</h2>
+<table><tbody class="d">
+<tr><td>W A S D</td><td>걷기 / 달리기 (Shift = 전력질주)</td></tr>
+<tr><td>마우스</td><td>시점 회전 (화면 클릭 → 마우스 잠금, Esc 해제)</td></tr>
+<tr><td>Space</td><td>점프 · 스윙 중엔 손 놓고 위로 도약</td></tr>
+<tr><td>왼쪽 클릭 / E 누르고 있기</td><td>웹스윙 (가까운 건물에 웹 부착, 떼면 놓음)</td></tr>
+<tr><td>오른쪽 클릭 / F</td><td>조준점의 사람·차에 웹 발사</td></tr>
+<tr><td>스윙 중 W</td><td>웹을 당겨 짧게 → 각운동량 보존으로 가속</td></tr>
+<tr><td>V</td><td>1인칭 ↔ 3인칭(뒤에서 추적) 시점</td></tr>
+<tr><td>T / R / H</td><td>시간대(한낮·오후·골든아워·노을) / 처음 위치 / 도움말</td></tr></tbody>
+<tbody class="m">
+<tr><td>왼쪽 조이스틱</td><td>이동 (끝까지 밀면 달리기)</td></tr>
+<tr><td>화면 드래그</td><td>시점 회전</td></tr>
+<tr><td>스윙 (누르고 있기)</td><td>웹스윙, 떼면 놓기</td></tr>
+<tr><td>웹</td><td>화면 가운데 근처의 사람·차에 웹 발사</td></tr>
+<tr><td>점프</td><td>점프 · 스윙 중엔 도약</td></tr>
+<tr><td>시점 / 시간</td><td>1인칭↔3인칭 / 시간대 바꾸기</td></tr></tbody></table>
+<p style="margin:8px 0 0;font-size:12.5px;opacity:.85">사람: 다리 맞으면 앞으로 넘어짐 · 몸통은 뒤로 날아가 붙음 · 머리/팔은 팔이 묶여 버둥거림.<br>차: 승용차 1발 · 밴 2발 · 트럭 3발 · 버스 4발. 앞=급정거(앞쏠림), 뒤=꼬리 미끄러짐, 옆=옆으로 밀림.</p>
+<button class="go" id="bGo">시작하기</button></div>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
