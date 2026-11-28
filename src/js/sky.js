@@ -37,7 +37,7 @@ export function makeSky(renderer,scene,camera,P,R){
   // lights
   let csm=null, sun=null;
   if(P.csm){
-    csm=new CSM({maxFar:P.shadowFar,cascades:3,mode:'practical',parent:scene,shadowMapSize:P.shadowSize,lightDirection:new THREE.Vector3(-1,-1,-1).normalize(),camera,lightIntensity:3,lightMargin:250,lightFar:3000});
+    csm=new CSM({maxFar:P.shadowFar,cascades:P.cascades||3,mode:'practical',parent:scene,shadowMapSize:P.shadowSize,lightDirection:new THREE.Vector3(-1,-1,-1).normalize(),camera,lightIntensity:3,lightMargin:250,lightFar:3000});
     csm.fade=true;
     for(const l of csm.lights){l.shadow.bias=-0.00015; l.shadow.normalBias=0.04;}
   } else {

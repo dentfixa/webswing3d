@@ -30,20 +30,23 @@ export function makeWebFX(scene,R,P){
   const rope=new THREE.Mesh(rg,ropeMat); rope.frustumCulled=false; rope.visible=false; scene.add(rope);
   const rope2=rope.clone(); rope2.geometry=rg.clone(); scene.add(rope2); // second rope (shot strand)
   const tmp=new THREE.Vector3(), side=new THREE.Vector3(), v=new THREE.Vector3();
-  const ropeState={on:false,len:30,anchor:new THREE.Vector3(),hand:new THREE.Vector3(),fade:0,shoot:0};
+  const ropeState={on:false,len:30,anchor:new THREE.Vector3(),hand:new THREE.Vector3(),fade:0,shoot:0,stretch:0,vib:0,vibPh:0,lastStretch:0,relV:new THREE.Vector3()};
+  const dp=[]; for(let i=0;i<N;i++) dp.push(new THREE.Vector3()); const nrm1=new THREE.Vector3(), nrm2=new THREE.Vector3();
   function ropeAttach(hand,anchor,len){ ropeState.on=true; ropeState.len=len; ropeState.anchor.copy(anchor); ropeState.shoot=0;
     for(let i=0;i<N;i++){rp[i].lerpVectors(hand,hand,0);rpo[i].copy(rp[i]);} }
-  function ropeRelease(){ ropeState.on=false; ropeState.fade=0.25; }
-  function ribbon(geo,pts,cam,width){ const a=geo.attributes.position.array;
+  function ropeRelease(){ ropeState.on=false; ropeState.fade=0.32; ropeState.recoil=ropeState.stretch; }
+  function ribbon(geo,pts,cam,width,thin=1){ const a=geo.attributes.position.array;
     for(let i=0;i<pts.length;i++){ const p=pts[i]; const q=pts[Math.min(i+1,pts.length-1)], o=pts[Math.max(i-1,0)];
-      tmp.subVectors(q,o).normalize(); v.subVectors(cam,p).normalize(); side.crossVectors(tmp,v).normalize().multiplyScalar(width*(0.7+0.6*Math.min(1,p.distanceTo(cam)/40)));
+      tmp.subVectors(q,o).normalize(); v.subVectors(cam,p).normalize(); side.crossVectors(tmp,v).normalize().multiplyScalar(width*thin*(0.7+0.6*Math.min(1,p.distanceTo(cam)/40)));
       a[i*6]=p.x-side.x;a[i*6+1]=p.y-side.y;a[i*6+2]=p.z-side.z;a[i*6+3]=p.x+side.x;a[i*6+4]=p.y+side.y;a[i*6+5]=p.z+side.z;}
     geo.attributes.position.needsUpdate=true; }
   function ropeUpdate(dt,hand,cam){
     if(!ropeState.on && ropeState.fade<=0){rope.visible=false;return;}
     rope.visible=true;
     if(!ropeState.on){ ropeState.fade-=dt; // released: rope retracts toward anchor and falls
-      for(let i=0;i<N;i++){rp[i].lerp(ropeState.anchor,Math.min(1,dt*12));} ribbon(rg,rp,cam,.018); if(ropeState.fade<=0)rope.visible=false; return; }
+      const k=1-ropeState.fade/.32; ropeState.vibPh+=dt*40;
+      for(let i=0;i<N;i++){ const u=i/(N-1); rp[i].lerp(ropeState.anchor,Math.min(1,dt*(10+ropeState.recoil*60)*(1.2-u*.4))); dp[i].copy(rp[i]); dp[i].y+=Math.sin(u*Math.PI*3-ropeState.vibPh)*(1-u)*(1-k)*.5; }
+      ribbon(rg,dp,cam,.018); if(ropeState.fade<=0)rope.visible=false; return; }
     // shooting phase: tip travels to anchor
     ropeState.shoot=Math.min(1,ropeState.shoot+dt*7);
     const tip=tmp.clone().lerpVectors(hand,ropeState.anchor,ropeState.shoot);
@@ -54,7 +57,16 @@ export function makeWebFX(scene,R,P){
     for(let it=0;it<10;it++){ for(let i=0;i<N-1;i++){const a=rp[i],b=rp[i+1]; v.subVectors(b,a); const d=v.length()||1e-6; const diff=(d-seg)/d;
         if(diff<0 && it>0) continue; // ropes resist stretching only
         const wa=i===0?0:.5, wb=i+1===N-1?0:.5; const s=wa+wb; if(!s)continue; a.addScaledVector(v,diff*wa/s); b.addScaledVector(v,-diff*wb/s);} rp[0].copy(hand); rp[N-1].copy(tip);}
-    ribbon(rg,rp,cam,.016);
+    // stretched rubber: thins (volume ~conserved) and rings with transverse standing waves excited by load changes
+    const L=hand.distanceTo(ropeState.anchor); const st=Math.max(0,L/ropeState.len-1)*ropeState.shoot; ropeState.stretch=st;
+    const dst=Math.abs(st-ropeState.lastStretch)/Math.max(dt,1e-4); ropeState.lastStretch=st;
+    ropeState.vib=Math.min(.9,ropeState.vib*Math.exp(-2.6*dt)+dst*dt*2.2+(ropeState.shoot<1?dt*1.5:0));
+    ropeState.vibPh+=dt*(14+st*60);
+    tmp.subVectors(ropeState.anchor,hand).normalize(); nrm1.crossVectors(tmp,v.set(0,1,0)); if(nrm1.lengthSq()<1e-4)nrm1.set(1,0,0); nrm1.normalize(); nrm2.crossVectors(tmp,nrm1);
+    const amp=ropeState.vib*Math.min(1,L/25)*.35*(st>0?1:.3);
+    for(let i=0;i<N;i++){ const u=i/(N-1); const w=Math.sin(Math.PI*u)*Math.sin(ropeState.vibPh)+.45*Math.sin(2*Math.PI*u)*Math.sin(ropeState.vibPh*1.93+1.1)+.2*Math.sin(3*Math.PI*u)*Math.sin(ropeState.vibPh*2.71);
+      dp[i].copy(rp[i]).addScaledVector(nrm1,w*amp).addScaledVector(nrm2,w*amp*.45); }
+    ribbon(rg,dp,cam,.017,1/Math.sqrt(1+st*4));
   }
   // ---- shots ----
   const shots=[];

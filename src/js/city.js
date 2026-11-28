@@ -343,7 +343,7 @@ export function buildCity(scene,G,P,R){
   // spatial hash for colliders
   const CELL=40, hash=new Map();
   boxes.forEach((b,k)=>{for(let cx=Math.floor(b[0]/CELL);cx<=Math.floor(b[3]/CELL);cx++)for(let cz=Math.floor(b[2]/CELL);cz<=Math.floor(b[5]/CELL);cz++){const key=cx*10007+cz;let a=hash.get(key);if(!a)hash.set(key,a=[]);a.push(k);}});
-  function query(x0,z0,x1,z1,out){out.length=0;const seen=query.seen||(query.seen=new Uint32Array(boxes.length));const st=(query.stamp=(query.stamp||0)+1);
+  function query(x0,z0,x1,z1,out){out.length=0; if(!(x1-x0<6000&&z1-z0<6000)){ return out; }const seen=query.seen||(query.seen=new Uint32Array(boxes.length));const st=(query.stamp=(query.stamp||0)+1);
     for(let cx=Math.floor(x0/CELL);cx<=Math.floor(x1/CELL);cx++)for(let cz=Math.floor(z0/CELL);cz<=Math.floor(z1/CELL);cz++){const a=hash.get(cx*10007+cz);if(!a)continue;for(const k of a){if(seen[k]!==st){seen[k]=st;out.push(k);}}}return out;}
   const tmpList=[];
   function raycast(o,d,maxD){ // returns {t,point,normal,box}
@@ -365,7 +365,7 @@ export function buildCity(scene,G,P,R){
     const dx=x-G.ax0, dz=z-G.sz0; const ia=Math.round(dx/G.AV_SP), js=Math.round(dz/G.ST_SP);
     const inAv=Math.abs(dx-ia*G.AV_SP)<G.AVR/2 && ia>=0&&ia<G.NA, inSt=Math.abs(dz-js*G.ST_SP)<G.STR/2 && js>=0&&js<G.NS;
     if(inAv||inSt) return 0; if(x<G.xmin||x>G.xmax||z<G.zmin||z>G.zmax) return 0; return 0.15; }
-  return {boxes,query,raycast,groundY,blocks,signals,sigLights,facadeMat,roadMat,meshes:{bm,mm,road,sw},stats:{frames:nFrames,fins:fins.length,boxes:boxes.length,verts:B.pos.length/3+M.pos.length/3,waterTowers:waterTowers.length,trees:nTrees,lamps:nL}};
+  return {boxes,query,raycast,groundY,blocks,signals,sigLights,facadeMat,roadMat,swMat,meshes:{bm,mm,road,sw},stats:{frames:nFrames,fins:fins.length,boxes:boxes.length,verts:B.pos.length/3+M.pos.length/3,waterTowers:waterTowers.length,trees:nTrees,lamps:nL}};
 }
 function colorize(g,c){const n=g.attributes.position.count;const a=new Float32Array(n*3);for(let i=0;i<n;i++){a[i*3]=c.r;a[i*3+1]=c.g;a[i*3+2]=c.b;}g.setAttribute('color',new THREE.BufferAttribute(a,3));}
 
