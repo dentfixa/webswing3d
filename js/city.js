@@ -340,6 +340,70 @@ export function buildCity(scene,G,P,R){
   for(let k=0;k<signals.length*2;k++)sigLights.setColorAt(k,new THREE.Color(0,1,0));
   scene.add(sigLights);
 
+  // ---------- vertical traversal props: skybridges, tower cranes, elevated rail, rooftop billboards, flagpoles ----------
+  // all are colliders, so webs stick to them and the hero can stand on them (anchors 30-150 m up over the streets)
+  const VP={pos:[],nrm:[],col:[],idx:[]}; const vstats={bridges:0,cranes:0,billboards:0,flags:0,el:0};
+  { const vr=rng(4711); const vb=(x0,y0,z0,x1,y1,z1,c,col=false)=>box(VP,Math.min(x0,x1),Math.min(y0,y1),Math.min(z0,z1),Math.max(x0,x1),Math.max(y0,y1),Math.max(z0,z1),c,null,null,col,true);
+    const X0=G.avX(G.coreA[0])-20, X1=G.avX(G.coreA[1])+20, Z0=G.stZ(G.coreS[0])-20, Z1=G.stZ(G.coreS[1])+20;
+    const inCore=b=>b[0]>X0&&b[3]<X1&&b[2]>Z0&&b[5]<Z1;
+    const base=boxes.filter(b=>b[1]<1&&inCore(b)&&(b[3]-b[0])>6&&(b[5]-b[2])>6);
+    const steel=hex('#c8ccd0'), glassC=hex('#2b4a63'), yellow=hex('#f2b01e'), dark=hex('#2a2c30'), conc=hex('#9a968e');
+    // skybridges across streets (z) and avenues (x) between towers
+    const maxBr=P.lite?6:14; const used=[];
+    for(let j=G.coreS[0];j<=G.coreS[1]&&vstats.bridges<maxBr;j++){ const z=G.stZ(j);
+      const N=base.filter(b=>b[4]>50&&Math.abs(b[5]-(z-G.STR/2))<9), S=base.filter(b=>b[4]>50&&Math.abs(b[2]-(z+G.STR/2))<9);
+      for(const a of N) for(const c of S){ const ox0=Math.max(a[0],c[0])+1, ox1=Math.min(a[3],c[3])-1; if(ox1-ox0<6||vstats.bridges>=maxBr) continue; const xm=(ox0+ox1)/2; if(used.some(u=>Math.abs(u[0]-xm)<60&&Math.abs(u[1]-z)<40)) continue;
+        const y=clamp(Math.min(a[4],c[4])*(.4+vr()*.3),30,115); used.push([xm,z]);
+        vb(xm-2.4,y,a[5]-.5,xm+2.4,y+3.8,c[2]+.5,glassC,true); vb(xm-2.6,y-.45,a[5]-.5,xm+2.6,y,c[2]+.5,steel); vb(xm-2.6,y+3.8,a[5]-.5,xm+2.6,y+4.25,c[2]+.5,steel);
+        for(let zz=a[5];zz<c[2];zz+=3.2) vb(xm-2.55,y,zz,xm+2.55,y+3.8,zz+.18,steel); vstats.bridges++; } }
+    for(let i=G.coreA[0];i<=G.coreA[1]&&vstats.bridges<maxBr+4;i++){ const x=G.avX(i);
+      const W=base.filter(b=>b[4]>60&&Math.abs(b[3]-(x-G.AVR/2))<9), E=base.filter(b=>b[4]>60&&Math.abs(b[0]-(x+G.AVR/2))<9);
+      for(const a of W) for(const c of E){ const oz0=Math.max(a[2],c[2])+1, oz1=Math.min(a[5],c[5])-1; if(oz1-oz0<6) continue; const zm=(oz0+oz1)/2; if(used.some(u=>Math.abs(u[0]-x)<40&&Math.abs(u[1]-zm)<60)) continue;
+        const y=clamp(Math.min(a[4],c[4])*(.45+vr()*.25),35,120); used.push([x,zm]);
+        vb(a[3]-.5,y,zm-2.4,c[0]+.5,y+3.8,zm+2.4,glassC,true); vb(a[3]-.5,y-.45,zm-2.6,c[0]+.5,y,zm+2.6,steel); vb(a[3]-.5,y+3.8,zm-2.6,c[0]+.5,y+4.25,zm+2.6,steel);
+        for(let xx=a[3];xx<c[0];xx+=3.2) vb(xx,y,zm-2.55,xx+.18,y+3.8,zm+2.55,steel); vstats.bridges++; if(vstats.bridges>=maxBr+4) break; } }
+    // tower cranes on low-rise roofs: lattice mast + jib out over the street
+    const lows=base.filter(b=>b[4]>14&&b[4]<40&&(b[3]-b[0])>9&&(b[5]-b[2])>9); const nCr=P.lite?3:6; const crs=[];
+    for(let k=0;k<lows.length*3&&crs.length<nCr;k++){ const b=lows[Math.floor(vr()*lows.length)]; const cx=(b[0]+b[3])/2, cz=(b[2]+b[5])/2; if(crs.some(c=>Math.hypot(c[0]-cx,c[1]-cz)<140)) continue; crs.push([cx,cz]);
+      const y0=b[4], Hm=Math.min(150,y0+85+vr()*45); const m=1.1;
+      vb(cx-m,y0,cz-m,cx+m,Hm,cz+m,yellow,true); boxes.pop(); boxes.push([cx-m,y0,cz-m,cx+m,Hm,cz+m]);
+      VP.pos.length-=0; // mast drawn as chords + rungs (the solid collider box above is replaced visually below)
+      VP.idx.length-=36; VP.pos.length-=72; VP.nrm.length-=72; VP.col.length-=72;
+      for(const [sx,sz] of [[-1,-1],[1,-1],[1,1],[-1,1]]) vb(cx+sx*m-.13*sx-.13,y0,cz+sz*m-.13*sz-.13,cx+sx*m-.13*sx+.13,Hm,cz+sz*m-.13*sz+.13,yellow);
+      for(let y=y0+1.6;y<Hm;y+=2.2){ vb(cx-m,y,cz-m,cx+m,y+.14,cz-m+.14,yellow); vb(cx-m,y,cz+m-.14,cx+m,y+.14,cz+m,yellow); vb(cx-m,y+1.1,cz-m,cx-m+.14,y+1.24,cz+m,yellow); vb(cx+m-.14,y+1.1,cz-m,cx+m,y+1.24,cz+m,yellow); }
+      // jib direction: toward the nearest street edge
+      const toS=Math.min(cz-(b[2]),b[5]-cz)<Math.min(cx-b[0],b[3]-cx); const dir=toS?(cz-b[2]<b[5]-cz?-1:1):(cx-b[0]<b[3]-cx?-1:1);
+      const L1=50+vr()*12, L2=16; const yj=Hm, hj=2.2;
+      if(toS){ vb(cx-.9,yj,cz,cx+.9,yj+hj,cz+dir*L1,yellow,true); vb(cx-1.3,yj-.2,cz,cx+1.3,yj+.0,cz-dir*L2,yellow,true); vb(cx-1.6,yj-3,cz-dir*(L2-1),cx+1.6,yj,cz-dir*(L2-5),conc,true); vb(cx-.6,yj+hj,cz-.6,cx+.6,yj+hj+6,cz+.6,yellow);
+        vb(cx-.05,yj-0.0,cz+dir*L1*.7,cx+.05,yj-30,cz+dir*L1*.7+.1,dark); vb(cx-.4,yj-31.2,cz+dir*L1*.7-.4,cx+.4,yj-30,cz+dir*L1*.7+.4,hex('#d02020'),true); }
+      else { vb(cx,yj,cz-.9,cx+dir*L1,yj+hj,cz+.9,yellow,true); vb(cx,yj-.2,cz-1.3,cx-dir*L2,yj,cz+1.3,yellow,true); vb(cx-dir*(L2-1),yj-3,cz-1.6,cx-dir*(L2-5),yj,cz+1.6,conc,true); vb(cx-.6,yj+hj,cz-.6,cx+.6,yj+hj+6,cz+.6,yellow);
+        vb(cx+dir*L1*.7,yj,cz-.05,cx+dir*L1*.7+.1,yj-30,cz+.05,dark); vb(cx+dir*L1*.7-.4,yj-31.2,cz-.4,cx+dir*L1*.7+.4,yj-30,cz+.4,hex('#d02020'),true); }
+      vb(cx-1.6,yj-2.6,cz-1.6,cx+1.6,yj,cz+1.6,hex('#e8e4da'),true); vstats.cranes++; }
+    // elevated rail (el train) along one cross street: deck at ~8 m with steel columns on the sidewalks + a parked train
+    { const j=Math.floor((G.coreS[0]+G.coreS[1])/2)+1; const z=G.stZ(j); const xa=G.avX(G.coreA[0])-30, xb=G.avX(G.coreA[1])+30; const yd=7.6;
+      vb(xa,yd,z-4.2,xb,yd+1.1,z+4.2,hex('#4d5a52'),true); vb(xa,yd+1.1,z-4.2,xb,yd+1.6,z-3.9,hex('#3c463f'),true); vb(xa,yd+1.1,z+3.9,xb,yd+1.6,z+4.2,hex('#3c463f'),true);
+      for(const zz of [-1.6,1.6]) for(const o of [-.75,.75]) vb(xa,yd+1.1,z+zz+o-.06,xb,yd+1.28,z+zz+o+.06,hex('#77797c'));
+      for(let x=xa+6;x<xb;x+=19){ for(const s of [-1,1]){ const zc=z+s*(G.STR/2+1.0); vb(x-.35,0,zc-.35,x+.35,yd,zc+.35,hex('#3f4a43'),true); } vb(x-.3,yd-1.2,z-G.STR/2-1.2,x+.3,yd,z+G.STR/2+1.2,hex('#3f4a43')); }
+      const tx=(xa+xb)/2-40; for(let c=0;c<5;c++){ const x0=tx+c*18.6; vb(x0,yd+1.3,z-1.6-1.5,x0+18,yd+1.3+3.6,z-1.6+1.5,hex('#b9bec4'),true); vb(x0+.6,yd+2.9,z-3.12,x0+17.4,yd+4.0,z-3.08,hex('#1a2430')); vb(x0+.6,yd+2.9,z-.12,x0+17.4,yd+4.0,z-.08,hex('#1a2430')); vb(x0,yd+4.9,z-3.0,x0+18,yd+5.0,z-.2,hex('#8d9298')); }
+      vstats.el=1; }
+    // rooftop billboards on low/mid roofs (classic NYC frames) facing the avenues
+    const BBC=['#e63946','#f4a261','#2a9d8f','#e9c46a','#3a86ff','#ff006e','#8338ec','#fb5607','#06d6a0','#ffbe0b'];
+    const nb=P.lite?10:26; let tries=0;
+    while(vstats.billboards<nb&&tries++<nb*8){ const b=base[Math.floor(vr()*base.length)]; if(b[4]>45||b[4]<10) continue; const w=Math.min(14,(b[3]-b[0])-1), along=vr()<.5;
+      const cx=(b[0]+b[3])/2, cz=(b[2]+b[5])/2, y0=b[4]; const c=hex(BBC[Math.floor(vr()*BBC.length)]);
+      if(along){ const zf=vr()<.5?b[2]+1:b[5]-1; vb(cx-w/2,y0+2.6,zf-.2,cx+w/2,y0+7.6,zf+.2,c,true); vb(cx-w/2-.2,y0+2.4,zf-.25,cx+w/2+.2,y0+2.6,zf+.25,dark,true); for(let x=cx-w/2+.5;x<=cx+w/2;x+=w/3) vb(x-.12,y0,zf-.12,x+.12,y0+2.6,zf+.12,dark); vb(cx-w/2,y0+7.6,zf-.3,cx+w/2,y0+7.75,zf+.3,dark,true); }
+      else { const d=Math.min(14,(b[5]-b[2])-1); const xf=vr()<.5?b[0]+1:b[3]-1; vb(xf-.2,y0+2.6,cz-d/2,xf+.2,y0+7.6,cz+d/2,c,true); vb(xf-.25,y0+2.4,cz-d/2-.2,xf+.25,y0+2.6,cz+d/2+.2,dark,true); for(let zz=cz-d/2+.5;zz<=cz+d/2;zz+=d/3) vb(xf-.12,y0,zz-.12,xf+.12,y0+2.6,zz+.12,dark); vb(xf-.3,y0+7.6,cz-d/2,xf+.3,y0+7.75,cz+d/2,dark,true); }
+      vstats.billboards++; }
+    // flagpoles sticking out of facades over the sidewalk (low anchors for street-level swings)
+    const FL=['#c8102e','#ffffff','#1d4ed8','#ffcc00','#0f7b3e','#ff7a00']; const nf=P.lite?24:70; tries=0;
+    while(vstats.flags<nf&&tries++<nf*6){ const b=base[Math.floor(vr()*base.length)]; if(b[4]<12) continue; const y=Math.min(b[4]-2,7+vr()*10); const side=Math.floor(vr()*4);
+      const c=hex(FL[Math.floor(vr()*FL.length)]), c2=hex(FL[Math.floor(vr()*FL.length)]);
+      if(side<2){ const z=side?b[5]:b[2], s=side?1:-1, x=b[0]+2+vr()*Math.max(1,(b[3]-b[0])-4); vb(x-.06,y,Math.min(z,z+s*3.2),x+.06,y+.12,Math.max(z,z+s*3.2),steel,true); vb(x-.03,y-1.8,Math.min(z+s*.6,z+s*2.9),x+.03,y,Math.max(z+s*.6,z+s*2.9),c); vb(x-.031,y-1.8,Math.min(z+s*.6,z+s*1.6),x+.031,y-.9,Math.max(z+s*.6,z+s*1.6),c2); }
+      else { const x=side===3?b[3]:b[0], s=side===3?1:-1, z=b[2]+2+vr()*Math.max(1,(b[5]-b[2])-4); vb(Math.min(x,x+s*3.2),y,z-.06,Math.max(x,x+s*3.2),y+.12,z+.06,steel,true); vb(Math.min(x+s*.6,x+s*2.9),y-1.8,z-.03,Math.max(x+s*.6,x+s*2.9),y,z+.03,c); vb(Math.min(x+s*.6,x+s*1.6),y-1.8,z-.031,Math.max(x+s*.6,x+s*1.6),y-.9,z+.031,c2); }
+      vstats.flags++; }
+    if(VP.pos.length){ const vg=new THREE.BufferGeometry(); vg.setAttribute('position',new THREE.Float32BufferAttribute(VP.pos,3)); vg.setAttribute('normal',new THREE.Float32BufferAttribute(VP.nrm,3)); vg.setAttribute('color',new THREE.Float32BufferAttribute(VP.col,3)); vg.setIndex(VP.idx);
+      const vm=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.45,metalness:.45,envMapIntensity:1.1}); R.setupMat(vm); const vmesh=new THREE.Mesh(vg,vm); vmesh.castShadow=true; vmesh.receiveShadow=true; scene.add(vmesh); }
+  }
   // spatial hash for colliders
   const CELL=40, hash=new Map();
   boxes.forEach((b,k)=>{for(let cx=Math.floor(b[0]/CELL);cx<=Math.floor(b[3]/CELL);cx++)for(let cz=Math.floor(b[2]/CELL);cz<=Math.floor(b[5]/CELL);cz++){const key=cx*10007+cz;let a=hash.get(key);if(!a)hash.set(key,a=[]);a.push(k);}});
@@ -365,7 +429,7 @@ export function buildCity(scene,G,P,R){
     const dx=x-G.ax0, dz=z-G.sz0; const ia=Math.round(dx/G.AV_SP), js=Math.round(dz/G.ST_SP);
     const inAv=Math.abs(dx-ia*G.AV_SP)<G.AVR/2 && ia>=0&&ia<G.NA, inSt=Math.abs(dz-js*G.ST_SP)<G.STR/2 && js>=0&&js<G.NS;
     if(inAv||inSt) return 0; if(x<G.xmin||x>G.xmax||z<G.zmin||z>G.zmax) return 0; return 0.15; }
-  return {boxes,query,raycast,groundY,blocks,signals,sigLights,facadeMat,roadMat,swMat,meshes:{bm,mm,road,sw},stats:{frames:nFrames,fins:fins.length,boxes:boxes.length,verts:B.pos.length/3+M.pos.length/3,waterTowers:waterTowers.length,trees:nTrees,lamps:nL}};
+  return {boxes,query,raycast,groundY,blocks,signals,sigLights,facadeMat,roadMat,swMat,meshes:{bm,mm,road,sw},stats:{...vstats,frames:nFrames,fins:fins.length,boxes:boxes.length,verts:B.pos.length/3+M.pos.length/3,waterTowers:waterTowers.length,trees:nTrees,lamps:nL}};
 }
 function colorize(g,c){const n=g.attributes.position.count;const a=new Float32Array(n*3);for(let i=0;i<n;i++){a[i*3]=c.r;a[i*3+1]=c.g;a[i*3+2]=c.b;}g.setAttribute('color',new THREE.BufferAttribute(a,3));}
 

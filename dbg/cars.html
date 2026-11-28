@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}</style>
+<script type="importmap">{"imports":{"three":"../vendor/three/three.module.js","three/addons/":"../vendor/three/addons/"}}</script></head><body>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { VTYPES, buildVehicleGeo, buildWheelGeo } from '../js/vehgeo.js';
+const Q=new URLSearchParams(location.search);
+const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true}); r.setSize(innerWidth,innerHeight); document.body.appendChild(r.domElement); r.toneMapping=THREE.ACESFilmicToneMapping; r.shadowMap.enabled=true;
+const sc=new THREE.Scene(); sc.background=new THREE.Color(.6,.68,.78); const pm=new THREE.PMREMGenerator(r); sc.environment=pm.fromScene(new RoomEnvironment(),.04).texture;
+const dl=new THREE.DirectionalLight(0xfff2e0,2.2); dl.position.set(-8,12,10); dl.castShadow=true; dl.shadow.camera.left=-30;dl.shadow.camera.right=30;dl.shadow.camera.top=20;dl.shadow.camera.bottom=-20; dl.shadow.mapSize.set(2048,2048); sc.add(dl); sc.add(new THREE.HemisphereLight(0xcfe0ff,0x404040,.6));
+const g=new THREE.Mesh(new THREE.PlaneGeometry(200,200),new THREE.MeshStandardMaterial({color:0x3a3c40,roughness:.9})); g.rotation.x=-Math.PI/2; g.receiveShadow=true; sc.add(g);
+const paint=new THREE.MeshPhysicalMaterial({vertexColors:true,metalness:.45,roughness:.32,clearcoat:1,clearcoatRoughness:.06});
+const glass=Q.get('dg')?new THREE.MeshBasicMaterial({color:0xff00ff,side:2}):new THREE.MeshPhysicalMaterial({color:0x0b0f14,metalness:.2,roughness:.04,clearcoat:1});
+const dark=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.35,roughness:.55}); const chrome=new THREE.MeshStandardMaterial({color:0xffffff,metalness:1,roughness:.12});
+const light=new THREE.MeshBasicMaterial({vertexColors:true}); const tyre=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.6,roughness:.4});
+const wg=buildWheelGeo();
+const cols={sedan:'#7a0d12',taxi:'#f6b500',suv:'#0d2a5c',police:'#ffffff',van:'#f1f1ef',truck:'#ffffff',bus:'#ffffff'};
+const types=(Q.get('types')||'sedan,taxi,suv,police,van,truck,bus').split(','); let x=0;
+for(const t of types){ const T=VTYPES[t], G=buildVehicleGeo(t); const grp=new THREE.Group(); const pmat=paint.clone(); pmat.color=new THREE.Color(cols[t]);
+  for(const [geo,m] of [[G.paint,pmat],[G.glass,glass],[G.dark,dark],[G.chrome,chrome],[G.lights,light]]){ if(!geo) continue; const me=new THREE.Mesh(geo,m); me.castShadow=true; grp.add(me); }
+  for(const [z,R] of G.wheels) for(const s of [1,-1]){ const w=new THREE.Mesh(wg,tyre); w.scale.set(t==='bus'||t==='truck'?.3:.24,R,R); w.position.set(s*(T.W/2-.13),R,z); if(s<0) w.rotation.y=Math.PI; w.castShadow=true; grp.add(w); }
+  x+=T.W/2+1.2; grp.position.x=x; x+=T.W/2+1.2; grp.rotation.y=+(Q.get('yaw')||0.55); sc.add(grp); }
+const cam=new THREE.PerspectiveCamera(+(Q.get('fov')||30),innerWidth/innerHeight,.1,300);
+const v=(Q.get('cam')||`${x/2},6,${x*0.95},${x/2},1,0`).split(',').map(Number); cam.position.set(v[0],v[1],v[2]); cam.lookAt(v[3],v[4],v[5]);
+r.render(sc,cam); window.DONE=true;
+</script></body></html>

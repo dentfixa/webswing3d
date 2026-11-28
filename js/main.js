@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { makeGrid, buildCity } from './city.js';
 import { makeSky, TIMES } from './sky.js';
 import { Hero } from './hero.js';
+import { loadAssets } from './rig.js';
 import { makeNPCs } from './npc.js';
 import { makeWebFX } from './web.js';
 import { makePost } from './post.js';
@@ -50,14 +51,15 @@ renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();d
 const scene=new THREE.Scene();
 const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,P.far);
 const R={uniforms:{uNight:{value:0},uInterior:{value:.4},uSunCol:{value:new THREE.Color()},uSunDir:{value:new THREE.Vector3()}},setupMat:m=>m};
-let sky,G,city,hero,npcs,web,post,wet=null;
+let sky,G,city,hero,npcs,web,post,wet=null,ASSETS=null;
 const tstart=performance.now();
 async function init(){
   sky=makeSky(renderer,scene,camera,P,R);
   G=makeGrid(P); city=buildCity(scene,G,P,R);
+  ASSETS=await loadAssets(P,m=>lmsg.textContent=m);
   web=makeWebFX(scene,R,P);
-  hero=new Hero(scene,R,P,city);
-  npcs=makeNPCs(scene,R,P,city,G,web);
+  hero=new Hero(scene,R,P,city,ASSETS);
+  npcs=makeNPCs(scene,R,P,city,G,web,ASSETS); hero.vehSrc=npcs;
   post=makePost(renderer,scene,camera,P);
   if(P.wet&&Q.get('wet')!=='0') wet=makeWet(renderer,scene,camera,P,city);
   window.APP.fogMats=bindFog(scene);
@@ -73,12 +75,13 @@ const HF=P.ultra?{d:+(Q.get('hfog')||.0034),b:.03,sun:.16}:P.lite?{d:.0009,b:.04
 function setTime(i){ const T=sky.setTime(i);
   FOGU.uHFog.value.set(HF.d,HF.b,0); FOGU.uFogSunDir.value.copy(sky.state.sunDir); FOGU.uFogSunCol.value.copy(sky.state.sunCol).multiplyScalar(sky.state.sunI*HF.sun*clamp((25-T.elev)/18,.35,1)); post.fin.uniforms.uWarm.value=clamp((20-T.elev)/18,0,1); document.getElementById('bTime').textContent=`${T.name} T`; return T; }
 // ---------- input ----------
-const keys={}; const I={mx:0,my:0,jump:false,swing:false,sprint:false};
-let shootReq=false, mouseSwing=false;
+const keys={}; const I={mx:0,my:0,jump:false,swing:false,sprint:false,zip:false,zipDir:null};
+let shootReq=false, mouseSwing=false, zipReq=false;
 const cam={yaw:0,pitch:-.08,mode:'chase',dist:5,lastLook:0,pos:new THREE.Vector3(),tgt:new THREE.Vector3(),tv:new THREE.Vector3(),fov:70,init:false,shake:0,punch:0,t:0};
 addEventListener('keydown',e=>{ if(e.repeat&&e.code!=='KeyW')return; keys[e.code]=true;
   if(e.code==='Space'){I.jump=true;e.preventDefault();}
   if(e.code==='KeyF') shootReq=true;
+  if(e.code==='KeyQ') zipReq=true;
   if(e.code==='KeyV') toggleCam();
   if(e.code==='KeyT') setTime(sky.state.cur+1);
   if(e.code==='KeyH') toggleHelp();
@@ -103,7 +106,7 @@ cv.addEventListener('touchstart',e=>{ const t=e.changedTouches[0]; if(lookId===n
 let touchSwing=false;
 const bSwing=document.getElementById('bSwing'), bShoot=document.getElementById('bShoot'), bJump=document.getElementById('bJump');
 const hold=(el,on,off)=>{el.addEventListener('touchstart',e=>{e.preventDefault();e.stopPropagation();el.classList.add('on');on();},{passive:false});el.addEventListener('touchend',e=>{e.preventDefault();el.classList.remove('on');off&&off();},{passive:false});el.addEventListener('mousedown',e=>{e.stopPropagation();on();});el.addEventListener('mouseup',()=>off&&off());};
-hold(bSwing,()=>touchSwing=true,()=>touchSwing=false); hold(bShoot,()=>shootReq=true); hold(bJump,()=>I.jump=true);
+hold(bSwing,()=>touchSwing=true,()=>touchSwing=false); hold(bShoot,()=>shootReq=true); hold(bJump,()=>I.jump=true); const bZip=document.getElementById('bZip'); if(bZip) hold(bZip,()=>zipReq=true);
 document.getElementById('bCam').onclick=()=>toggleCam(); document.getElementById('bTime').onclick=()=>setTime(sky.state.cur+1); document.getElementById('bHelp').onclick=()=>toggleHelp();
 const help=document.getElementById('help'); if(TOUCH) help.classList.add('mobile');
 document.getElementById('bGo').onclick=e=>{e.stopPropagation();help.style.display='none'; if(!TOUCH) cv.requestPointerLock?.();};
@@ -114,9 +117,9 @@ function toggleCam(){ cam.mode=cam.mode==='chase'?'fp':'chase'; hero.setFP(cam.m
 let toastT=0; const toastEl=document.getElementById('toast');
 function toast(s){toastEl.textContent=s;toastEl.style.opacity=1;toastT=1.8;}
 // ---------- shooting ----------
-const RNAME={legs:'다리',torso:'몸통',head:'머리',arms:'팔',front:'앞부분',rear:'뒷부분',side:'옆면',extra:'추가'};
-const VNAME={sedan:'승용차',taxi:'택시',suv:'SUV',van:'밴',truck:'트럭',bus:'버스'};
-const PRE={trip:'앞으로 넘어짐',knock:'뒤로 날아가 붙음',pinned:'팔이 묶여 버둥거림'};
+const RNAME={legs:'다리',torso:'몸통',chest:'가슴',back:'등',arm:'팔',head:'머리',arms:'팔',front:'앞부분',rear:'뒷부분',side:'옆면',extra:'추가'};
+const VNAME={sedan:'승용차',taxi:'택시',suv:'SUV',van:'배달 밴',truck:'박스 트럭',bus:'버스',police:'경찰차'};
+const PRE={head:'고개가 젖혀지고 얼굴을 감싸쥠',chest:'맞은 방향으로 날아가 바닥/벽에 붙음',arm:'팔이 몸에 묶여 빙글 돎',trip:'다리가 묶여 앞으로 넘어짐',hop:'두 다리가 묶여 콩콩 뛰다 쓰러짐',back:'앞으로 떠밀려 엎어짐'};
 const VRE={front:'급정거 · 앞쏠림',rear:'꼬리 미끄러짐(피시테일)',side:'옆으로 밀려 정지'};
 function doShoot(){
   const o=camera.position.clone(), d=new THREE.Vector3(); camera.getWorldDirection(d);
@@ -191,13 +194,18 @@ function frame(dt,render=true){
   I.sprint=!!(keys.ShiftLeft||keys.ShiftRight)||Math.hypot(J.x,J.y)>.92;
   I.swing=!!keys.KeyE||mouseSwing||touchSwing||!!window.APP.forceSwing;
   if(cam.mode==='fp') hero.fpYaw=Math.atan2(-Math.sin(cam.yaw),-Math.cos(cam.yaw));
-  hero.update(dt,I,cam.yaw); I.jump=false;
+  I.zip=zipReq||!!window.APP.forceZip; zipReq=false; window.APP.forceZip=false; if(I.zip){ I.zipDir=camera.getWorldDirection(new THREE.Vector3()); if(I.zipDir.y<.05) I.zipDir.y=Math.max(I.zipDir.y,.12); I.zipDir.normalize(); }
+  hero.update(dt,I,cam.yaw); I.jump=false; I.zip=false;
   for(const ev of hero.events.splice(0)){ if(ev==='noanchor') toast('근처에 웹을 붙일 건물이 없어요');
     else if(ev==='attach'){ cam.shake=Math.max(cam.shake,.55); cam.punch+=4; }
     else if(ev==='bounce'){ cam.shake=Math.max(cam.shake,.4+hero.stretch*2); cam.punch+=hero.stretch*14; }
     else if(ev==='snap'){ cam.shake=Math.max(cam.shake,1); }
-    else if(ev==='release'){ cam.punch+=4+hero.relBoost*.7; cam.shake=Math.max(cam.shake,.35); } }
-  if(hero.mode==='swing'){ if(!web.ropeState.on) web.ropeAttach(hero.hand,hero.anchor,hero.L-.6); web.ropeState.len=Math.max(3,hero.L-.6); web.ropeState.anchor.copy(hero.anchor); }
+    else if(ev==='release'){ cam.punch+=4+hero.relBoost*.7; cam.shake=Math.max(cam.shake,.35); }
+    else if(ev==='wallhit'||ev==='heavyland'){ cam.shake=Math.max(cam.shake,.9); cam.punch+=3; }
+    else if(ev==='launch'||ev==='vault'||ev==='walljump'){ cam.punch+=6; cam.shake=Math.max(cam.shake,.4); }
+    else if(ev==='zip'){ cam.punch+=5; }
+    else if(ev==='carland'){ cam.shake=Math.max(cam.shake,.3); } }
+  if(hero.mode==='swing'||hero.mode==='zip'){ if(!web.ropeState.on) web.ropeAttach(hero.hand,hero.anchor,hero.L-.6); web.ropeState.len=Math.max(3,hero.L-.6); web.ropeState.anchor.copy(hero.anchor); }
   else if(web.ropeState.on) web.ropeRelease();
   npcs.update(dt,hero.pos);
   if(!window.APP.freeCam) updateCamera(dt);
@@ -207,7 +215,7 @@ function frame(dt,render=true){
   if(toastT>0){toastT-=dt; if(toastT<=0) toastEl.style.opacity=0;}
   document.getElementById('cross').classList.toggle('lock',cam.mode==='fp'||true);
   const kmh=Math.round(hero.speed*3.6); document.getElementById('speed').textContent=`${kmh} km/h`;
-  document.getElementById('smode').innerHTML=`${hero.mode==='swing'?'<b>웹스윙</b>':hero.mode==='air'?'공중':'지상'} · ${cam.mode==='fp'?'1인칭':'3인칭'} · ${LITE?'라이트(모바일)':ULTRA?'울트라':'고화질'}`;
+  document.getElementById('smode').innerHTML=`${hero.mode==='swing'?'<b>웹스윙</b>':hero.mode==='zip'?'<b>웹집</b>':hero.mode==='wall'?'<b>벽달리기</b>':hero.mode==='air'?'공중':hero.onCar?'<b>차 위</b>':'지상'} · ${cam.mode==='fp'?'1인칭':'3인칭'} · ${LITE?'라이트(모바일)':ULTRA?'울트라':'고화질'}`;
   const f=post.fin.uniforms; f.uExposure.value=sky.state.exposure*(Q.has('exp')?+Q.get('exp'):1); f.uTime.value=simTime; f.uSpeed.value=clamp((hero.speed-16)/26,0,1)*(cam.mode==='fp'?1:.8);
   if(render){ if(wet) wet.render(); post.updateShafts(camera,sky.state.sunDir,sky.state.sunCol); post.composer.render(dt); }
 }

@@ -36,6 +36,7 @@ body.touch #touch{display:block}body.touch #btns{bottom:auto;top:84px}
 #bSwing{right:0;bottom:0;width:96px;height:96px;background:rgba(217,119,26,.6)}
 #bShoot{right:104px;bottom:6px;width:70px;height:70px;background:rgba(20,150,165,.5)}
 #bJump{right:22px;bottom:104px;width:66px;height:66px;background:rgba(30,30,40,.5)}
+#bZip{right:104px;bottom:84px;width:58px;height:58px;background:rgba(240,190,40,.55)}
 #act button.on{filter:brightness(1.6)}
 #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;color:#fff;background:#0d1016;z-index:9;font-size:15px}
 #loading b{font-size:26px;letter-spacing:.06em;margin-bottom:8px}#loading b span{color:#ffa62b}
@@ -51,7 +52,7 @@ body.capture #help,body.capture #toast{display:none}
 <div id="stat"><div id="speed">0 km/h</div><div id="smode"></div></div>
 <div id="cross"></div><div id="toast"></div>
 <div id="btns"><button id="bCam">시점 V</button><button id="bTime">시간 T</button><button id="bQ">화질 G</button><button id="bHelp">도움말 H</button></div>
-<div id="touch"><div id="joy"><div id="knob"></div></div><div id="act"><button id="bSwing">스윙</button><button id="bShoot">웹</button><button id="bJump">점프</button></div></div>
+<div id="touch"><div id="joy"><div id="knob"></div></div><div id="act"><button id="bSwing">스윙</button><button id="bShoot">웹</button><button id="bJump">점프</button><button id="bZip">웹집</button></div></div>
 <div id="help"><h2><span>웹러너</span>(WEB RUNNER) 조작법</h2>
 <table><tbody class="d">
 <tr><td>W A S D</td><td>걷기 / 달리기 (Shift = 전력질주)</td></tr>
@@ -60,6 +61,9 @@ body.capture #help,body.capture #toast{display:none}
 <tr><td>왼쪽 클릭 / E 누르고 있기</td><td>웹스윙 — 탄력 있는 고무줄 웹. 계속 누른 채 Space를 치면 반대 손으로 다음 웹 연속 스윙</td></tr>
 <tr><td>오른쪽 클릭 / F</td><td>조준점의 사람·차에 웹 발사</td></tr>
 <tr><td>스윙 중 W / S</td><td>웹을 당겨 짧게(가속) / 풀어서 길게</td></tr>
+<tr><td>Q</td><td>웹집 — 조준한 건물 옥상 모서리로 당겨 올라가 런치 부스트 (너무 높으면 벽에 붙음)</td></tr>
+<tr><td>벽에 부딪히기 / Shift+벽으로</td><td>벽달리기 — 위로 질주, 옥상 끝에서 넘어가며 공중제비, Space = 벽 점프</td></tr>
+<tr><td>차 위</td><td>차 지붕·보닛에 착지하면 같이 타고 이동 (점프하면 차 속도 그대로)</td></tr>
 <tr><td>V</td><td>1인칭 ↔ 3인칭(뒤에서 추적) 시점</td></tr>
 <tr><td>T / G / R / H</td><td>시간대 / 화질(고화질↔울트라) / 처음 위치 / 도움말</td></tr></tbody>
 <tbody class="m">
@@ -68,8 +72,9 @@ body.capture #help,body.capture #toast{display:none}
 <tr><td>스윙 (누르고 있기)</td><td>웹스윙, 떼면 놓기</td></tr>
 <tr><td>웹</td><td>화면 가운데 근처의 사람·차에 웹 발사</td></tr>
 <tr><td>점프</td><td>점프 · 스윙 중엔 반동 도약 (스윙 누른 채면 연속 스윙)</td></tr>
+<tr><td>웹집</td><td>화면 가운데 건물 옥상으로 당겨 올라감 · 벽에 닿으면 벽달리기</td></tr>
 <tr><td>시점 / 시간</td><td>1인칭↔3인칭 / 시간대 바꾸기</td></tr></tbody></table>
-<p style="margin:8px 0 0;font-size:12.5px;opacity:.85">사람: 다리 맞으면 앞으로 넘어짐 · 몸통은 뒤로 날아가 붙음 · 머리/팔은 팔이 묶여 버둥거림.<br>차: 승용차 1발 · 밴 2발 · 트럭 3발 · 버스 4발. 앞=급정거(앞쏠림), 뒤=꼬리 미끄러짐, 옆=옆으로 밀림.</p>
+<p style="margin:8px 0 0;font-size:12.5px;opacity:.85">사람: 머리=고개 젖혀지고 얼굴 감싸쥠 · 가슴=맞은 방향으로 날아가 땅/벽에 붙음 · 팔=몸에 묶여 빙글 돎 · 다리=앞으로 넘어지거나 두 다리 묶여 콩콩 뛰다 쓰러짐 · 등=앞으로 떠밀려 엎어짐.<br>차: 승용차 1발 · 밴 2발 · 트럭 3발 · 버스 4발. 앞=급정거(앞쏠림), 뒤=꼬리 미끄러짐, 옆=옆으로 밀림.</p>
 <button class="go" id="bGo">시작하기</button></div>
 <script type="module" src="./js/main.js"></script>
 </body>
