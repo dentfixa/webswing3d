@@ -20,3 +20,8 @@ Hundreds of instanced pedestrians (desktop 520 / ultra 720 / lite 160) animated 
 ## Rendering
 HDR RGBA16F pipeline (4× MSAA desktop), Preetham sky, sun colour from atmospheric transmittance, PMREM env, cascaded shadows (ultra: 4 × 4096), GTAO + bloom, exponential **height fog with Henyey–Greenstein sun in-scattering** (all tiers), Khronos PBR Neutral tonemapping, grading, vignette, dithering.
 Ultra adds: **wet streets** (planar mirror reflection with puddles, ripple distortion, roughness blur, fresnel), **screen-space sun shafts**, SMAA, film grain, subtle chromatic aberration, stronger contrast, golden-hour default.
+
+## Media (v2)
+![contact sheet](shots/contact_sheet_v2.jpg)
+
+![swing](shots/swing_v2.gif) — [mp4](shots/swing_v2.mp4)

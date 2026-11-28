@@ -31,3 +31,8 @@ Updated: 2026-11-28 16:55 KST
 - 17:35 added swing wall-avoidance assist (P.rope.assist=38, ?assist=); previewing /tmp/vprev; then full video
 - 17:45 added lateral pull cancel (P.rope.lat=.6)
 - 18:00 fixed lateral cancel to use swingDir (attach fwd), lat=.9; anchor scoring prefers along-street. Full video run started -> shots/swing_frames (then ffmpeg)
+- 18:50 PUBLISHED v2: GitHub push b29b407 + here.now update silver-ponder-msz4
+- 19:00 stills done: v2_ultra_street_wet, v2_ultra_wide_golden, v2_ultra_wide_high, v2_crowd_hit (crowd promote OK), v2_crowd_street
+- 19:10 iPhone emu (lite): download 1.63 MB / 33 req, ready 2.8 s, no crash, geo 16.7 MB, tex ~6-8 MB, JS heap 50.7 MB, canvas 780x1688; swiftshader RSS renderer ~505 MB, gpu ~307 MB (software emulation). shots v2_iphone_ground/swing.jpg
+- 19:12 contact_sheet_v2.jpg done; video bg run: 72f 18fps 540x304 -> shots/swing_frames (log /tmp/vid.log)
+- 19:45 video done: shots/swing_v2.mp4, swing_v2.gif, swing_v2_strip.jpg
