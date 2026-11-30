@@ -1,0 +1,1 @@
+[["(()=>{APP.sim(1/60,120);const t0=performance.now();APP.sim(1/60,600);const t1=performance.now();return 'q='+APP.P.quality+' sim-only ms/frame '+((t1-t0)/600).toFixed(2)+' cars '+APP.npcs.vehicles.length+' peds '+(APP.npcs.crowd.length+APP.npcs.peds.length);})()",null]]

@@ -110,13 +110,59 @@ mat4 boneM(float row,float b){ int x=int(b)*3, y=int(row); return transpose(mat4
       for(const a of cm.list){
         if(!a.alive){ cm.m.setMatrixAt(a.idx,Z0); continue; }
         let sp=a.speed, clip=a.clip; if(a.fleeT>0){ a.fleeT-=dt; sp=3.4; clip='Jog_Fwd_Loop'; } else if(a.stand){ sp=0; }
-        if(sp>0){ a.s+=a.dir*sp*dt; const [x,z]=pedPos(a,a.s); const [x2,z2]=pedPos(a,a.s+a.dir*.5); a.pos.set(x,.15,z); a.yaw=lerpAng(a.yaw,Math.atan2(x2-x,z2-z),damp(8,dt)); }
-        else { const [x,z]=pedPos(a,a.s); a.pos.set(x,.15,z); }
+        sp*=(a.slow??1); a.sp=sp;
+        if(sp>0){ a.s+=a.dir*sp*dt; const [x,z]=pedPos(a,a.s); const [x2,z2]=pedPos(a,a.s+a.dir*.5); a.pos.set(x+(a.ox||0),.15,z+(a.oz||0)); a.yaw=lerpAng(a.yaw,Math.atan2(x2-x,z2-z),damp(8,dt)); }
+        else { const [x,z]=pedPos(a,a.s); a.pos.set(x+(a.ox||0),.15,z+(a.oz||0)); }
         const inf=bk.info[clip]; a.phase+= sp>0? dt*sp/((STRIDE[clip]||1.45)*a.sk) : dt/inf.dur;
-        _q.setFromAxisAngle(_y,a.yaw); _s.setScalar(a.scale); _m.compose(a.pos,_q,_s); cm.m.setMatrixAt(a.idx,_m);
         arr[a.idx*4]=inf.row; arr[a.idx*4+1]=inf.nf; arr[a.idx*4+2]=a.phase;
-      }
+      } }
+    separate(dt);
+    for(const cm of crowdMeshes){ if(!cm) continue;
+      for(const a of cm.list){ if(!a.alive) continue; _q.setFromAxisAngle(_y,a.yaw); _s.setScalar(a.scale); _m.compose(a.pos,_q,_s); cm.m.setMatrixAt(a.idx,_m); }
       cm.m.instanceMatrix.needsUpdate=true; cm.iAnim.needsUpdate=true; }
+  }
+  // ---------- t36: people never walk through people ----------
+  // Every walker keeps a small world-space offset (ox,oz) from its sidewalk loop. Each frame: (1) anticipate - someone ahead within
+  // 2.2 m in your path -> sidestep away from them (oncoming: keep right) and slow down behind slower walkers; offsets ease back to the
+  // loop when the way is clear; (2) hard separation - no two centres closer than PR (0.6 m = two ~0.3 m bodies); standing / reacting
+  // people act as heavy obstacles. Covers the GPU crowd and the skinned peds together.
+  const PR=.6, PCELL=2.5, PG=new Map(), AG=[]; const pkey=(cx,cz)=>cx*65536+cz;
+  let pedColl={pairs:0,minD:9}, sepF=0;
+  const AGP=[]; let agn=0; const ag=()=>{ let e=AGP[agn]; if(!e){ e={}; AGP[agn]=e; } agn++; return e; };
+  function separate(dt){ agn=0;
+    for(const a of crowd){ if(!a.alive) continue; const e=ag(); e.o=a; e.p=a.pos; e.sp=a.sp||0; e.mov=e.sp>0; e.hx=Math.sin(a.yaw); e.hz=Math.cos(a.yaw); e.fixed=false; e.skin=false; }
+    for(const p of peds){ if(p.state==='reserve'||!p.root.visible) continue; const w=p.state==='walk'||p.state==='flee'; const e=ag(); e.o=p; e.p=p.root.position; e.sp=p.sp||0; e.mov=w&&e.sp>0; e.hx=Math.sin(p.yaw); e.hz=Math.cos(p.yaw); e.fixed=!w; e.skin=true; }
+    AG.length=0; for(let i=0;i<agn;i++) AG.push(AGP[i]);
+    const grid=()=>{ for(const L of PG.values()) L.length=0; for(let i=0;i<AG.length;i++){ const q=AG[i].p; const k=pkey(Math.floor(q.x/PCELL),Math.floor(q.z/PCELL)); let L=PG.get(k); if(!L){L=[];PG.set(k,L);} L.push(i); } };
+    const near=(q,r,cb)=>{ const c0=Math.floor((q.x-r)/PCELL),c1=Math.floor((q.x+r)/PCELL),d0=Math.floor((q.z-r)/PCELL),d1=Math.floor((q.z+r)/PCELL);
+      for(let cx=c0;cx<=c1;cx++) for(let cz=d0;cz<=d1;cz++){ const L=PG.get(pkey(cx,cz)); if(L) for(const j of L) cb(j); } };
+    grid();
+    // (1) anticipation -> steer + slow, applied to offsets (next frame's path point already carries them)
+    sepF++; for(let i=0;i<AG.length;i++){ const A=AG[i]; const o=A.o; if(A.fixed) continue; if((i+sepF)&1){ if(o.st){ const rx=A.hz, rz=-A.hx, st=o.st*1.1*dt; o.ox=(o.ox||0)+rx*st; o.oz=(o.oz||0)+rz*st; } continue; } let steer=0, slow=1;
+      if(A.mov){ near(A.p,2.2,j=>{ if(j===i) return; const B=AG[j]; const rx=B.p.x-A.p.x, rz=B.p.z-A.p.z; const f=rx*A.hx+rz*A.hz; if(f<=0||f>2.2) return;
+          const l=rx*A.hz-rz*A.hx; if(Math.abs(l)>.75) return; const same=A.hx*B.hx+A.hz*B.hz;
+          const side= Math.abs(l)>.06? -Math.sign(l) : (same<-.3? -1 : ((i*7919)%2?1:-1)); // oncoming head-on: both keep to the same hand
+          steer+=side*(1-f/2.2)*(1-Math.abs(l)/.75*.5);
+          if(same>.5&&B.sp<A.sp&&Math.abs(l)<.5) slow=Math.min(slow,Math.max(B.sp/Math.max(A.sp,.01),Math.min(1,Math.max(0,(f-.7)/1.2))));
+          if(!B.mov&&Math.abs(l)<.45&&f<1.0) slow=Math.min(slow,Math.max(0,(f-.62)/.4)); }); }
+      o.slow=o.slow===undefined?slow:o.slow+(slow-o.slow)*Math.min(1,dt*6);
+      const rx=A.hz, rz=-A.hx; // walker's lateral axis
+      o.st=Math.abs(steer)>1e-3?Math.max(-1,Math.min(1,steer)):0;
+      if(Math.abs(steer)>1e-3){ const st=Math.max(-1,Math.min(1,steer))*1.1*dt; o.ox=(o.ox||0)+rx*st; o.oz=(o.oz||0)+rz*st; }
+      else if(o.ox||o.oz){ const L=Math.hypot(o.ox,o.oz), d=Math.min(L,.3*dt); o.ox-=o.ox/L*d; o.oz-=o.oz/L*d; }
+      const L=Math.hypot(o.ox||0,o.oz||0); if(L>1.2){ o.ox*=1.2/L; o.oz*=1.2/L; } }
+    // (2) hard separation (moves position and offset together, so it sticks)
+    pedColl.pairs=0; pedColl.minD=9;
+    for(let it=0;it<3;it++){ if(it) grid(); let moved=0; // usually done after 1-2
+      for(let i=0;i<AG.length;i++){ const A=AG[i]; near(A.p,PR,j=>{ if(j<=i) return; const B=AG[j]; let dx=B.p.x-A.p.x, dz=B.p.z-A.p.z; let d=Math.hypot(dx,dz);
+          if(it===0&&d<pedColl.minD) pedColl.minD=d; if(d>=PR) return; if(it===0) pedColl.pairs++;
+          if(d<1e-4){ dx=A.hz*((i+j)%2?1:-1); dz=-A.hx*((i+j)%2?1:-1); d=1; } else { dx/=d; dz/=d; d=d; }
+          const pen=PR-(d===1&&Math.hypot(B.p.x-A.p.x,B.p.z-A.p.z)<1e-4?0:d);
+          let wa=A.fixed?0:A.mov?1:.25, wb=B.fixed?0:B.mov?1:.25; if(wa+wb===0){ wa=wb=.5; if(A.fixed&&B.fixed) return; } const sa=pen*wa/(wa+wb), sb=pen*wb/(wa+wb);
+          A.p.x-=dx*sa; A.p.z-=dz*sa; B.p.x+=dx*sb; B.p.z+=dz*sb;
+          if(!A.fixed){ A.o.ox=(A.o.ox||0)-dx*sa; A.o.oz=(A.o.oz||0)-dz*sa; } if(!B.fixed){ B.o.ox=(B.o.ox||0)+dx*sb; B.o.oz=(B.o.oz||0)+dz*sb; } moved++; }); }
+      if(!moved) break; }
+    for(const A of AG) if(A.skin&&!A.fixed) A.o.root.updateMatrixWorld(true);
   }
   function clearWebs(p){ for(const w of p.webs) w.parent&&w.parent.remove(w); p.webs.length=0; }
   // swap a crowd instance for a skinned ped (same body, same clothes) so it can play the full reaction
@@ -127,7 +173,7 @@ mat4 boneM(float row,float b){ int x=int(b)*3, y=int(row); return transpose(mat4
     if(!p) return null;
     clearWebs(p); setLook(p,a.look);
     p.root.visible=true; p.root.position.copy(a.pos); p.yaw=a.yaw; p.root.quaternion.setFromAxisAngle(_y,a.yaw);
-    p.rect=a.rect; p.per=a.per; p.s=a.s; p.dir=a.dir; p.stand=a.stand; p.speed=a.speed||1.2; p.state='walk'; p.hits=0; p.react=null; p.vel.set(0,0,0); p.theta=0; p.omega=0; p.spin=0;
+    p.rect=a.rect; p.per=a.per; p.s=a.s; p.ox=a.ox||0; p.oz=a.oz||0; p.slow=1; p.dir=a.dir; p.stand=a.stand; p.speed=a.speed||1.2; p.state='walk'; p.hits=0; p.react=null; p.vel.set(0,0,0); p.theta=0; p.omega=0; p.spin=0;
     p.look.walk=a.stand?p.look.walk:a.clip; if(a.stand) p.look.idle=a.clip;
     const cl=a.fleeT>0?'Jog_Fwd_Loop':a.stand?p.look.idle:p.look.walk; for(const n in p.w){ p.w[n]=n===cl?1:0; p.acts[n].setEffectiveWeight(p.w[n]); }
     if(!p.acts[cl]) return null; p.acts[cl].time=(a.phase%1)*p.acts[cl].getClip().duration; p.ch.mixer.update(0); p.root.updateMatrixWorld(true);
@@ -140,7 +186,9 @@ mat4 boneM(float row,float b){ int x=int(b)*3, y=int(row); return transpose(mat4
       const T={}; const B=p.bones;
       if(p.state==='walk'||p.state==='flee'){
         let sp=p.state==='flee'?3.6:(p.stand?0:p.speed); if(p.state==='flee'){ p.fleeT-=dt; if(p.fleeT<=0) p.state='walk'; }
-        if(sp>0){ p.s+=p.dir*sp*dt; const [x,z]=pedPos(p,p.s); const [x2,z2]=pedPos(p,p.s+p.dir*.5); p.root.position.set(x,.15,z); p.yaw=lerpAng(p.yaw,Math.atan2(x2-x,z2-z),damp(8,dt)); }
+        sp*=(p.slow??1); p.sp=sp;
+        if(sp>0){ p.s+=p.dir*sp*dt; const [x,z]=pedPos(p,p.s); const [x2,z2]=pedPos(p,p.s+p.dir*.5); p.root.position.set(x+(p.ox||0),.15,z+(p.oz||0)); p.yaw=lerpAng(p.yaw,Math.atan2(x2-x,z2-z),damp(8,dt)); }
+        else if(p.rect){ const [x,z]=pedPos(p,p.s); p.root.position.set(x+(p.ox||0),.15,z+(p.oz||0)); } // t36: standing peds were never placed (stacked at the origin)
         p.root.quaternion.setFromAxisAngle(UPV,p.yaw);
         const cl=p.state==='flee'?'Jog_Fwd_Loop':sp>0?p.look.walk:p.look.idle; T[cl]=1;
         if(sp>0){ p.phase=(p.phase+dt*sp/((STRIDE[cl]||1.45)*p.scale))%1; p.acts[cl].time=p.phase*p.acts[cl].getClip().duration; p.acts[cl].timeScale=0; }
@@ -234,5 +282,5 @@ mat4 boneM(float row,float b){ int x=int(b)*3, y=int(row); return transpose(mat4
     startReact(n,type,sd,h); onFlee(n);
     return {type:'ped',region,state:type};
   }
-  return {peds,crowd,crowdMeshes,updatePeds,updateCrowd,promote,hitPed};
+  return {peds,crowd,crowdMeshes,updatePeds,updateCrowd,promote,hitPed,get pedColl(){return pedColl;}};
 }

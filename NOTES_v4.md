@@ -165,3 +165,44 @@ Rules: licences CC0/CC-BY only (record author/licence/url/sha256 in CREDITS.md);
   - hand→tip horizontal angle vs velocity 12–27° the whole flight, tip 2→48 m ahead of the hand along v;
   - at attach the anchor was 65.0 / 76.2 / 68.8 m ahead, 69–81 m up, 20–32 m to the side (elevation 44–47°).
 - Stills at 35 m/s mid-flight: shots/v4/ws4_web1_chase_35.jpg, ws4_web1_fp_35.jpg.
+
+## t36 — cars don't pass through cars, people don't pass through people (15:00 KST)
+
+### Cause
+- **Cars:**
+  - only reacted to the single car ahead in their own lane list;
+  - turning cars were removed from all lane lists (invisible to everyone for the whole turn);
+  - crossing lanes at junctions ignored each other;
+  - lane wrap-around and streaming respawns teleported cars without checking the spot;
+  - braking was capped (follower overshoot);
+  - hit cars slid sideways freely.
+- **People:** sidewalk walkers follow fixed rectangular loops (random inset, random direction) with no awareness of each other. Also, standing skinned peds were never positioned and sat stacked at the world origin.
+
+### Changes (npc.js, peds.js)
+- **Vehicles:**
+  1. Forward sensor: every moving/turning car brakes for any vehicle footprint in a corridor ahead (width W/2+0.35 m, length up to braking distance, ≤30 m), any lane/turning/crossing; parked cars are off-path and ignored. It is staggered every other frame.
+  2. Hard pass after all motion: any pair of oriented L×W boxes overlapping >2 cm is resolved by rolling the mover back to its previous frame state. Pre-existing overlaps are pushed apart persistently (lane cars along their lane, turning cars back along their curve).
+  3. Free-spot checks before spawn, lane wrap and streaming respawn.
+  4. "Don't block the box": no entering a junction on green without room past it.
+  5. Turns only when the exit spot is free (otherwise straight on).
+  6. Mutual standoff tie-break.
+  7. Gridlock relief: a car stuck >12 s that the player cannot see (>60 m away or behind the camera) is re-streamed to a free off-screen spot (~4–5 per second on high).
+- **People:** every walker keeps a small offset from its loop.
+  - Anticipation: sidestep anyone within 2.2 m ahead (oncoming → same-hand pass), slow down behind slower walkers and standing people, ease back to the loop when clear (offset ≤1.2 m).
+  - Hard separation keeps every pair ≥0.6 m apart (standing/reacting people are heavy obstacles).
+  - Covers the GPU crowd and the skinned peds; standing skinned peds are now placed on their path.
+
+### Measured (q=high unless noted, 1-second samples, independent OBB / distance checks)
+- **Before** (live 3d04a7e): overlapping car pairs avg 45, max 85 per sample, worst penetration 6.87 m (a turning bus through a bus); over 120 s overlaps climbed to 330 pairs. People: 24 pairs <0.5 m, min distance 0.00 m, plus 66 skinned peds stacked at the origin.
+- **After:**
+  - 0 car pairs >5 cm in 130 s (high and ultra); exact all-pairs check in a jam: 0 pairs >2 cm, max 0.020 m (contact tolerance).
+  - People: 0 pairs <0.5 m, min centre distance 0.60 m (560 high / 760 ultra).
+- **Flow** (share of driving cars moving, mean speed):
+  - before 54–76%, ~5 m/s (cars drove through each other);
+  - after 35–58%, ~2–2.9 m/s, stable over 120 s; 3 (high) / 12 (ultra) cars stuck >30 s at 120 s, all near the camera where relief is off.
+  - A first version without junction rules/relief gridlocked to 0% within 90 s.
+- **CPU sim cost:** 1.52 → 3.18 ms/frame (high), 1.85 → 4.02 ms (ultra), headless on the box.
+- **Stills:**
+  - before: shots/v4/ws4_coll_before_veh.jpg (bus through bus), ws4_coll_before_ped2.jpg (two people merged);
+  - after: ws4_coll_after2_jam_high.jpg, ws4_coll_after_jam_high.jpg, ws4_coll_after_jam_ultra.jpg, ws4_coll_after_crowd_high.jpg, ws4_coll_after_crowd_ultra.jpg.
+- **Smoke:** web attach 25/32/40 m/s unchanged (65/76/69 m ahead); climb log unchanged (Shift attach, stays on, W/S/D, Space g_fit 9.77, no-Shift no grab, mantle 20.5).

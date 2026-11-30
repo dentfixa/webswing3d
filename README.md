@@ -64,6 +64,7 @@ The fall direction follows the shot direction.
   - otherwise there is no anchor.
 - (v4b) The old vertical wall-run is **removed**: the hero never runs along or stands on a facade. Hitting a wall without Shift bounces or slides you off.
 - **Web:** the web tip flies at 220 m/s plus your own velocity and the swing starts when it lands (`?webv=` to change).
+- **Traffic and crowds are solid:** cars never drive through each other (they brake for anything in their path, queue, keep junctions clear and only turn when the exit is free); people on the sidewalks sidestep and slow down for each other instead of walking through. Hero vs car/person behaviour is unchanged.
 - **Shift climb:** Shift + move into a wall grabs it (UI: 벽 잡기). Once on, he stays on the wall after you release Shift. W/S (↑/↓) climb up/down, A/D (←/→) move sideways, no input = paused with hands and feet on the wall. Space pushes off and drops him (falls at g; short re-grab cooldown). At the roof edge he mantles over. Without Shift a wall never grabs him.
 - Gravity is a real 9.81 m/s² with weak air drag (terminal ≈74 m/s); the fall pose follows fall speed.
 - Webs fire 20–50° diagonally left or right of where you look (alternating, angled upward, never behind you), from the hand on that side.

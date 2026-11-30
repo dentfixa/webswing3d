@@ -58,7 +58,7 @@ export function makeNPCs(scene,R,P,city,G,web,A){
     const v={kind:'veh',type,T,root,body,col,lane:l,s,speed:parked?0:T.speed*(.8+rand()*.3),vmax:T.speed*(.85+rand()*.3),hits:0,need:T.need,state:parked?'parked':'drive',
       lat:0,latT:0,pitch:0,pv:0,roll:0,rv:0,yawOff:0,yv:0,vf:0,vl:0,webs:[],tStop:0,lc:null,blocked:0,turn:null,plan:null,wheels:[],wa:0,steer:0,prev:new THREE.Vector3(),prevYaw:0};
     for(const w of T.wheels) v.wheels.push({x:w[0],y:w[1],z:w[2],r:w[3],front:!!w[4],left:w[0]<0,M:new THREE.Matrix4()});
-    if(!parked) l.list.push(v); vehicles.push(v); placeVeh(v); return v;
+    v.uid=vehicles.length; if(!parked) l.list.push(v); vehicles.push(v); placeVeh(v); return v;
   }
   function placeVeh(v){ const l=v.lane; const lat=v.lat;
     if(l.axis==='z'){ v.root.position.set(l.c+lat,0,v.s); v.root.rotation.y=l.dir>0?0:Math.PI; }
@@ -94,13 +94,16 @@ export function makeNPCs(scene,R,P,city,G,web,A){
       const S=l.axis==='z'? new THREE.Vector3(l.c,0,sTrig): new THREE.Vector3(sTrig,0,l.c);
       const Cn=l.axis==='z'? new THREE.Vector3(l.c,0,t.c): new THREE.Vector3(t.c,0,l.c);
       const E=l.axis==='z'? new THREE.Vector3(t.c+t.dir*TR,0,t.c): new THREE.Vector3(t.c,0,l.c+t.dir*TR);
+      if(!freeAt(v.T,E.x,E.z,t.axis==='z'?(t.dir>0?0:Math.PI):(t.dir>0?Math.PI/2:-Math.PI/2),v,4)){ v.plan={key:v.plan.key,turn:false}; return; } // t36: exit occupied -> go straight
       const i=l.list.indexOf(v); if(i>=0) l.list.splice(i,1);
       v.turn={S,C:Cn,E,u:0,t}; v.lat=0; v.lc=null; turning.push(v); v.plan=null; }
     else if((v.s-sTrig)*l.dir>2) v.plan=null; }
   const _p=new THREE.Vector3(), _d=new THREE.Vector3();
+  function turnPose(v){ const tr=v.turn, w=tr.u; _p.set(0,0,0).addScaledVector(tr.S,(1-w)*(1-w)).addScaledVector(tr.C,2*w*(1-w)).addScaledVector(tr.E,w*w);
+    _d.set(0,0,0).addScaledVector(tr.S,-2*(1-w)).addScaledVector(tr.C,2*(1-2*w)).addScaledVector(tr.E,2*w); v.root.position.copy(_p); v.root.rotation.y=Math.atan2(_d.x,_d.z); }
   function updateTurning(dt){ for(let k=turning.length-1;k>=0;k--){ const v=turning[k]; const tr=v.turn;
       if(v.state!=='drive'&&v.state!=='slowed'){ turning.splice(k,1); v.turn=null; continue; }
-      v.speed+=clamp(Math.min(v.vmax,7.5)-v.speed,-6*dt,2.5*dt);
+      { let vt=Math.min(v.vmax,7.5); const g=sensor(v); if(g<1e8) vt=Math.min(vt,Math.sqrt(2*6*Math.max(0,g-2.2))); if(g<1.2) vt=0; v.speed+=clamp(vt-v.speed,-8*dt,2.5*dt); if(vt<.5) v.speed=Math.min(v.speed,vt); v.speed=Math.max(0,v.speed); }
       const u=tr.u; _d.set(0,0,0).addScaledVector(tr.S,-2*(1-u)).addScaledVector(tr.C,2*(1-2*u)).addScaledVector(tr.E,2*u); const L=_d.length()||1;
       tr.u=Math.min(1,u+v.speed*dt/L);
       const w=tr.u; _p.set(0,0,0).addScaledVector(tr.S,(1-w)*(1-w)).addScaledVector(tr.C,2*w*(1-w)).addScaledVector(tr.E,w*w);
@@ -108,14 +111,67 @@ export function makeNPCs(scene,R,P,city,G,web,A){
       v.root.position.copy(_p); v.root.rotation.y=Math.atan2(_d.x,_d.z);
       v.roll+=(-.035*Math.sign((tr.E.x-tr.S.x)*(tr.C.z-tr.S.z)-(tr.E.z-tr.S.z)*(tr.C.x-tr.S.x))-v.roll)*damp(5,dt); v.body.rotation.set(v.pitch,0,v.roll);
       if(tr.u>=1){ const t=tr.t; v.lane=t; v.s=t.axis==='z'?tr.E.z:tr.E.x; t.list.push(v); v.turn=null; turning.splice(k,1); v.roll=0; placeVeh(v); } } }
+  // ---------- t36: vehicle-vehicle collision. No two car footprints (L x W oriented boxes) may overlap. ----------
+  // (1) forward sensor: every moving/turning car brakes for ANY vehicle in a corridor ahead (any lane, turning, crossing, parked, hit)
+  // (2) hard pass after all motion: an overlapping pair is resolved by rolling the mover back to its last (non-overlapping) state
+  // (3) free-spot checks before spawn / lane wrap / streaming respawn
+  const VCELL=12, VG=new Map(); const vkey=(cx,cz)=>cx*8192+cz;
+  function vbox(v,o){ const p=v.root.position,y=v.root.rotation.y; o.x=p.x; o.z=p.z; o.fx=Math.sin(y); o.fz=Math.cos(y); o.hl=v.T.L/2; o.hw=v.T.W/2; return o; }
+  function boxAt(T,x,z,y,o){ o.x=x; o.z=z; o.fx=Math.sin(y); o.fz=Math.cos(y); o.hl=T.L/2; o.hw=T.W/2; return o; }
+  function vOverlap(a,b){ const dx=b.x-a.x, dz=b.z-a.z; let m=1e9;
+    for(let k=0;k<4;k++){ const ax=k===0?a.fx:k===1?-a.fz:k===2?b.fx:-b.fz, az=k===0?a.fz:k===1?a.fx:k===2?b.fz:b.fx;
+      const ra=a.hl*Math.abs(ax*a.fx+az*a.fz)+a.hw*Math.abs(-ax*a.fz+az*a.fx), rb=b.hl*Math.abs(ax*b.fx+az*b.fz)+b.hw*Math.abs(-ax*b.fz+az*b.fx);
+      const d=ra+rb-Math.abs(dx*ax+dz*az); if(d<m) m=d; if(m<=0) return m; } return m; }
+  function vgrid(){ for(const L of VG.values()) L.length=0; for(const v of vehicles){ const b=vbox(v,v.bx||(v.bx={})); const k=vkey(Math.floor(b.x/VCELL),Math.floor(b.z/VCELL)); let L=VG.get(k); if(!L){L=[];VG.set(k,L);} L.push(v); } } // arrays reused (no per-frame garbage)
+  function vnear(x,z,r,cb){ const c0=Math.floor((x-r)/VCELL), c1=Math.floor((x+r)/VCELL), d0=Math.floor((z-r)/VCELL), d1=Math.floor((z+r)/VCELL);
+    for(let cx=c0;cx<=c1;cx++) for(let cz=d0;cz<=d1;cz++){ const L=VG.get(vkey(cx,cz)); if(L) for(const o of L) cb(o); } }
+  const _tb={}, _cb={};
+  function freeAt(T,x,z,y,self,margin=.6){ boxAt(T,x,z,y,_tb); _tb.hl+=margin; _tb.hw+=.15; let ok=true;
+    vnear(x,z,14,o=>{ if(!ok||o===self) return; if(vOverlap(_tb,vbox(o,_cb))>0) ok=false; }); return ok; }
+  function lanePose(l,s,lat){ return l.axis==='z'? [l.c+lat,s,l.dir>0?0:Math.PI] : [s,l.c+lat,l.dir>0?Math.PI/2:-Math.PI/2]; }
+  // gap (m) from v's front bumper to the nearest vehicle footprint inside its forward corridor; sets v.blocker
+  let vframe=0;
+  function sensor(v){ // staggered: each car scans every other frame; in between the last gap shrinks by the distance driven
+    if(((v.uid+vframe)&1)&&v.sg!==undefined){ v.sg=Math.max(0,v.sg-v.speed/60); if(v.blocker&&v.blocker.blocker===v){ v.blocker=null; v.sg=1e9; } return v.sg; }
+    return v.sg=sensor0(v); }
+  function sensor0(v){ const b=vbox(v,v.bx||(v.bx={})); const w=b.hw+.35; const R=Math.min(30,b.hl+4+v.speed*v.speed/10+6);
+    let best=1e9, bl=null; const cx=b.x+b.fx*R*.5, cz=b.z+b.fz*R*.5;
+    vnear(cx,cz,R*.5+maxHL+2,o=>{ if(o===v||o.state==='parked') return; const p=o.root.position; { const qx=p.x-b.x, qz=p.z-b.z, ext=o.T.L*.5+o.T.W*.5; const f=qx*b.fx+qz*b.fz, lt=qx*b.fz-qz*b.fx; if(f<-ext||f>R+ext||lt>w+ext||lt<-w-ext) return; } const y=o.root.rotation.y, ox=Math.sin(y), oz=Math.cos(y), hl=o.T.L/2, hw=o.T.W/2;
+      let fmin=1e9,fmax=-1e9,lmin=1e9,lmax=-1e9;
+      for(let k=0;k<4;k++){ const sl=(k&1?1:-1)*hl, sw=(k&2?1:-1)*hw; const qx=p.x+ox*sl+oz*sw-b.x, qz=p.z+oz*sl-ox*sw-b.z;
+        const f=qx*b.fx+qz*b.fz, lt=qx*b.fz-qz*b.fx; if(f<fmin)fmin=f; if(f>fmax)fmax=f; if(lt<lmin)lmin=lt; if(lt>lmax)lmax=lt; }
+      if(lmax<-w||lmin>w||fmax<b.hl-.3||fmin>R) return;
+      const g=Math.max(0,fmin-b.hl); if(g<best){ best=g; bl=o; } });
+    // mutual block (two cars nosed into each other's corridor at a junction): the older car (lower uid) goes first
+    if(bl&&bl.blocker===v){ v.blocker=null; return 1e9; } // the other car is waiting on (or was rolled back by) this one: this one goes; the hard pass still forbids overlap
+    v.blocker=bl; return best; }
+  function savePrev(v){ const p=v.root.position; v.pp=v.pp||{}; const q=v.pp; q.x=p.x; q.z=p.z; q.y=v.root.rotation.y; q.s=v.s; q.lat=v.lat; q.lct=v.lc?v.lc.t:0; q.u=v.turn?v.turn.u:0; q.ok=true; }
+  function revert(v){ const q=v.pp; if(!q||!q.ok) return false; v.root.position.x=q.x; v.root.position.z=q.z; v.root.rotation.y=q.y; v.s=q.s; v.lat=q.lat; if(v.lc) v.lc.t=q.lct; if(v.turn) v.turn.u=q.u;
+    v.speed=0; v.vf=0; v.vl=0; v.yv=0; q.ok=false; return true; }
+  let collStats={pairs:0,reverted:0,pushed:0,maxDepth:0}; let maxHL=0; for(const t in TYPES) maxHL=Math.max(maxHL,TYPES[t].L/2);
+  function resolveVehicles(){ collStats.pairs=0; collStats.reverted=0; collStats.pushed=0; collStats.maxDepth=0;
+    for(let it=0;it<4;it++){ if(it) vgrid(); else for(const v of vehicles) vbox(v,v.bx); let found=0; // iteration 0 reuses the start-of-frame grid (cars moved < 1 m; query radius has slack)
+      for(const a of vehicles){ const ba=a.bx; vnear(ba.x,ba.z,ba.hl+maxHL+1,b=>{ if(b.uid<=a.uid) return; const bb=b.bx, rr=ba.hl+bb.hl+.1; if(Math.abs(bb.x-ba.x)>rr||Math.abs(bb.z-ba.z)>rr) return; const d=vOverlap(ba,bb); if(d<=.02) return; found++; if(it===0){collStats.pairs++; if(d>collStats.maxDepth) collStats.maxDepth=d;}
+          const ma=a.pp&&a.pp.ok?Math.hypot(a.root.position.x-a.pp.x,a.root.position.z-a.pp.z)+Math.abs(a.root.rotation.y-a.pp.y):0, mb=b.pp&&b.pp.ok?Math.hypot(b.root.position.x-b.pp.x,b.root.position.z-b.pp.z)+Math.abs(b.root.rotation.y-b.pp.y):0;
+          let m=null; if(ma>1e-5||mb>1e-5) m=ma>=mb?a:b; if(m&&revert(m)){ m.blocker=m===a?b:a; m.revT=(m.revT||0)+1; vbox(m,m.bx); collStats.reverted++; return; }
+          // nobody moved (overlap from before): push the follower (the one heading into the other) back out; parked cars never move
+          const ab=(b.bx.x-a.bx.x)*a.bx.fx+(b.bx.z-a.bx.z)*a.bx.fz, ba2=(a.bx.x-b.bx.x)*b.bx.fx+(a.bx.z-b.bx.z)*b.bx.fz;
+          let f=ab>ba2?a:b; if(f.state==='parked') f=f===a?b:a; if(f.state==='parked') return; let o=f===a?b:a;
+          const laneDrv=x=>!x.turn&&x.lane&&x.lane.list&&x.lane.id>=0&&(x.state==='drive'||x.state==='slowed');
+          if(f.turn&&laneDrv(o)&&o.state!=='parked'){ const t=f; f=o; o=t; } // a turning car's pose is rebuilt from its curve each frame: push the lane car instead
+          if(f.turn){ const tr=f.turn, Lc=tr.S.distanceTo(tr.C)+tr.C.distanceTo(tr.E); tr.u=Math.max(0,tr.u-(d+.08)/Math.max(1,Lc)); turnPose(f); f.speed=0; vbox(f,f.bx); collStats.pushed++; return; }
+          if(laneDrv(f)){ const ahead=((o.bx.x-f.bx.x)*f.bx.fx+(o.bx.z-f.bx.z)*f.bx.fz)>0; f.s-=f.lane.dir*(d+.06)*(ahead?1:-1); placeVeh(f); }
+          else { const nx=f.bx.x-o.bx.x, nz=f.bx.z-o.bx.z, nl=Math.hypot(nx,nz)||1; f.root.position.x+=nx/nl*(d+.06); f.root.position.z+=nz/nl*(d+.06); }
+          f.speed=0; vbox(f,f.bx); collStats.pushed++; }); }
+      if(!found) break; } }
   // spawn
   for(let k=0,n=0;k<P.cars*4&&n<P.cars;k++){ const l=laneDefs[Math.floor(rand()*laneDefs.length)]; const s=l.s0+rand()*(l.s1-l.s0);
-    if(l.list.some(o=>Math.abs(o.s-s)<15)) continue; if(addVehicle(l,s,pickType(l),false)) n++; }
+    if(l.list.some(o=>Math.abs(o.s-s)<15)) continue; const ty=pickType(l), ps=lanePose(l,s,0); vgrid(); if(!freeAt(TYPES[ty],ps[0],ps[1],ps[2],null,2)) continue; if(addVehicle(l,s,ty,false)) n++; }
   // a guaranteed bus near the start for testing
   // parked cars along streets
   const parkedLanes=[]; for(let j=G.coreS[0];j<=G.coreS[1];j++) for(const sd of [-1,1]) parkedLanes.push({axis:'x',c:G.stZ(j)+sd*4.3,dir:sd,s0:G.avX(G.coreA[0]),s1:G.avX(G.coreA[1]),list:[],id:-1});
   for(let k=0,n=0;k<P.parked*4&&n<P.parked;k++){ const l=parkedLanes[Math.floor(rand()*parkedLanes.length)]; let s=l.s0+rand()*(l.s1-l.s0);
-    const ax=s-G.ax0, dxa=ax-Math.round(ax/G.AV_SP)*G.AV_SP; if(Math.abs(dxa)<G.AVR/2+9) continue; if(l.list.some(o=>Math.abs(o.s-s)<6.5)) continue; n++; l.list.push({s}); addVehicle(l,s,rand()<.2?'van':rand()<.5?SEDANS[Math.floor(rand()*SEDANS.length)]:SUVS[Math.floor(rand()*SUVS.length)],true); }
+    const ax=s-G.ax0, dxa=ax-Math.round(ax/G.AV_SP)*G.AV_SP; if(Math.abs(dxa)<G.AVR/2+9) continue; if(l.list.some(o=>Math.abs(o.s-s)<6.5)) continue; const ty=rand()<.2?'van':rand()<.5?SEDANS[Math.floor(rand()*SEDANS.length)]:SUVS[Math.floor(rand()*SUVS.length)]; const ps=lanePose(l,s,0); vgrid(); if(!freeAt(TYPES[ty],ps[0],ps[1],ps[2],null,.5)) continue; n++; l.list.push({s}); addVehicle(l,s,ty,true); }
 
   // ---------- streaming: keep people and traffic concentrated around the player ----------
   const RS=P.lite?{pf:140,pn:115,vf:165,vn:140}:{pf:220,pn:190,vf:250,vn:215};
@@ -123,7 +179,7 @@ export function makeNPCs(scene,R,P,city,G,web,A){
   function nearBlocks(f){ if(nearAt.distanceToSquared(f)<900&&near.length) return near; nearAt.copy(f);
     near=blocks.filter(b=>{ const cx=clamp(f.x,b.bx0,b.bx1), cz=clamp(f.z,b.bz0,b.bz1); return Math.hypot(cx-f.x,cz-f.z)<RS.pn; }); if(!near.length) near=blocks; return near; }
   function reRect(a,f){ const nb=nearBlocks(f); const b=nb[Math.floor(rand()*nb.length)]; const off=1.2+rand()*2.6;
-    a.rect=[b.bx0+off,b.bz0+off,b.bx1-off,b.bz1-off]; a.per=2*((a.rect[2]-a.rect[0])+(a.rect[3]-a.rect[1])); a.s=rand()*a.per; }
+    a.ox=0; a.oz=0; a.rect=[b.bx0+off,b.bz0+off,b.bx1-off,b.bz1-off]; a.per=2*((a.rect[2]-a.rect[0])+(a.rect[3]-a.rect[1])); a.s=rand()*a.per; }
   function streamUpdate(f){
     if(!f) return; const all=first; first=false;
     const n=all?crowd.length:Math.min(crowd.length,60);
@@ -134,12 +190,21 @@ export function makeNPCs(scene,R,P,city,G,web,A){
     const nv=all?vehicles.length:Math.min(vehicles.length,12);
     for(let k=0;k<nv;k++){ const v=vehicles[(slice+k)%vehicles.length]; if(v.state!=='drive'||v.turn) continue; const c=v.root.position;
       if(!(all||Math.hypot(c.x-f.x,c.z-f.z)>RS.vf)) continue;
-      for(let tries=0;tries<6;tries++){ const l=laneDefs[Math.floor(rand()*laneDefs.length)]; if(v.type==='bus'&&!l.bus&&rand()<.7) continue; if(l.bus&&v.type!=='bus'&&!isTaxi(v.type)) continue;
+      relocate(v,f,false); }
+    // t36 gridlock relief: a car stuck >12 s that the player cannot see (>60 m away or behind the camera) is re-streamed to a free spot
+    if(camPos){ let moved=0; for(const v of vehicles){ if(moved>=3) break; if(v.state!=='drive'&&v.state!=='slowed'||v.turn||!(v.stuckT>12)) continue; const c=v.root.position;
+        const dx=c.x-camPos.x, dz=c.z-camPos.z, d=Math.hypot(dx,dz); const behind=camFwd&&(dx*camFwd.x+dz*camFwd.z)<-8; if(d<60&&!behind) continue;
+        if(relocate(v,f,true)){ v.stuckT=0; moved++; reliefN++; } } }
+    slice+=60; }
+  let reliefN=0, camFwd=null;
+  function relocate(v,f,far){
+      for(let tries=0;tries<8;tries++){ const l=laneDefs[Math.floor(rand()*laneDefs.length)]; if(v.type==='bus'&&!l.bus&&rand()<.7) continue; if(l.bus&&v.type!=='bus'&&!isTaxi(v.type)) continue;
         const off=l.axis==='z'?Math.abs(l.c-f.x):Math.abs(l.c-f.z); if(off>RS.vn) continue;
         const span=Math.sqrt(RS.vn*RS.vn-off*off); const fc=l.axis==='z'?f.z:f.x; const s=clamp(fc+(rand()*2-1)*span,l.s0+5,l.s1-5);
-        if(l.list.some(o=>Math.abs(o.s-s)<13)) continue;
-        const i=v.lane.list.indexOf(v); if(i>=0) v.lane.list.splice(i,1); v.lane=l; v.s=s; v.lat=0; v.lc=null; v.plan=null; v.speed=v.vmax*.8; l.list.push(v); placeVeh(v); break; } }
-    slice+=60; }
+        if(l.list.some(o=>Math.abs(o.s-s)<13)) continue; const ps=lanePose(l,s,0); if(!freeAt(v.T,ps[0],ps[1],ps[2],v,3)) continue;
+        if(far&&camPos){ const dx=ps[0]-camPos.x, dz=ps[1]-camPos.z; if(Math.hypot(dx,dz)<60&&!(camFwd&&dx*camFwd.x+dz*camFwd.z<-8)) continue; } // never pop in where the player looks
+        const i=v.lane.list.indexOf(v); if(i>=0) v.lane.list.splice(i,1); v.lane=l; v.s=s; v.lat=0; v.lc=null; v.plan=null; v.speed=v.vmax*.8; v.blocker=null; l.list.push(v); placeVeh(v); if(v.pp) v.pp.ok=false; { const b=vbox(v,v.bx||(v.bx={})); const k=vkey(Math.floor(b.x/VCELL),Math.floor(b.z/VCELL)); let L=VG.get(k); if(!L){L=[];VG.set(k,L);} L.push(v); } return true; }
+      return false; }
   // ---------- traffic signals ----------
   const CYC=32; let simT=0;
   function avGreen(i,j,t){ const ph=((t+j*2.3+i*0.7)%CYC+CYC)%CYC; return ph<14?'g':ph<17?'y':'r'; }
@@ -152,21 +217,26 @@ export function makeNPCs(scene,R,P,city,G,web,A){
   const tmp=new THREE.Vector3();
   function laneLight(v){ // distance to stop line & whether must stop
     const l=v.lane; const front=v.s+l.dir*v.T.L/2;
-    if(l.axis==='z'){ let best=1e9,col='g'; for(let j=0;j<G.NS;j++){ const zs=G.stZ(j)-l.dir*(G.STR/2+5.0); const d=(zs-front)*l.dir; if(d>-.5&&d<best){best=d;col=avGreen(l.i,j,simT);} } return [best,col]; }
-    let best=1e9,col='g'; for(let i=0;i<G.NA;i++){ const xs=G.avX(i)-l.dir*(G.AVR/2+5.0); const d=(xs-front)*l.dir; if(d>-.5&&d<best){best=d;col=stGreen(i,l.j,simT);} } return [best,col];
+    if(l.axis==='z'){ let best=1e9,col='g',far=0; for(let j=0;j<G.NS;j++){ const zs=G.stZ(j)-l.dir*(G.STR/2+5.0); const d=(zs-front)*l.dir; if(d>-.5&&d<best){best=d;col=avGreen(l.i,j,simT);far=G.stZ(j)+l.dir*G.STR/2;} } return [best,col,far]; }
+    let best=1e9,col='g',far=0; for(let i=0;i<G.NA;i++){ const xs=G.avX(i)-l.dir*(G.AVR/2+5.0); const d=(xs-front)*l.dir; if(d>-.5&&d<best){best=d;col=stGreen(i,l.j,simT);far=G.avX(i)+l.dir*G.AVR/2;} } return [best,col,far];
   }
   function updateVehicles(dt){
+    vframe++; for(const v of vehicles) savePrev(v); vgrid();
     for(const l of laneDefs) l.list.sort((a,b)=>(a.s-b.s)*l.dir);
     for(const l of laneDefs){ const L=l.list;
       for(let k=0;k<L.length;k++){ const v=L[k]; if(v.state!=='drive'&&v.state!=='slowed') continue;
         let vt=v.vmax*(v.state==='slowed'?Math.max(.25,1-v.hits/v.need*.7):1);
-        const [ds,col]=laneLight(v); if(col!=='g' && ds<45 && !(col==='y'&&ds<v.speed*.9)) vt=Math.min(vt,Math.sqrt(2*4.5*Math.max(0,ds-.8)));
+        let [ds,col,far]=laneLight(v);
+        // t36 don't block the box: on green, only enter the junction if the car ahead has left room for this one past the far side
+        if(col==='g'&&ds<30&&ds>-.4){ const ah=L[k+1]; if(ah){ const rear=ah.s-l.dir*ah.T.L/2; if((rear-far)*l.dir<v.T.L+2.5) col='r'; } }
+        if(col!=='g' && ds<45 && !(col==='y'&&ds<v.speed*.9)) vt=Math.min(vt,Math.sqrt(2*4.5*Math.max(0,ds-.8)));
         const ahead=L[k+1]; if(ahead){ const gap=(ahead.s-v.s)*l.dir-(ahead.T.L+v.T.L)/2; vt=Math.min(vt,Math.sqrt(2*5*Math.max(0,gap-2.5)),ahead.state==='drive'||ahead.state==='slowed'?ahead.speed+Math.max(0,gap-8)*.5:1e9);
           if(ahead.state==='stopped'||ahead.state==='stopping'){ v.blocked+=dt; if(v.blocked>1.2&&!v.lc) tryLaneChange(v); } else v.blocked=0; }
-        const a=vt>v.speed?3.2:-8; v.speed+=clamp(vt-v.speed,-8*dt,3.2*dt); v.speed=Math.max(0,v.speed);
+        { const g=sensor(v); if(g<1e8) vt=Math.min(vt,Math.sqrt(2*6*Math.max(0,g-2.2))); if(g<1.2) vt=0; }
+        const a=vt>v.speed?3.2:-8; v.speed+=clamp(vt-v.speed,-8*dt,3.2*dt); if(vt<v.speed&&vt<.5) v.speed=Math.min(v.speed,vt); v.speed=Math.max(0,v.speed); v.stuckT=v.speed<.1?(v.stuckT||0)+dt:0;
         const prevS=v.s; v.s+=l.dir*v.speed*dt; maybeTurn(v,prevS); if(v.turn) continue;
         if(v.lc){ v.lc.t+=dt/1.6; const e=v.lc.t<1? (1-Math.cos(Math.PI*v.lc.t))/2 : 1; v.lat=v.lc.from*(1-e); v.yawOff=Math.sin(Math.PI*Math.min(1,v.lc.t))*.12*Math.sign(v.lc.from)*-l.dir; if(v.lc.t>=1){v.lc=null;v.lat=0;v.yawOff=0;} }
-        if((v.s-l.s1)*l.dir>0 && l.dir>0 || (l.dir<0 && v.s<l.s0)){ v.s= l.dir>0? l.s0 : l.s1; v.plan=null; }
+        if((v.s-l.s1)*l.dir>0 && l.dir>0 || (l.dir<0 && v.s<l.s0)){ const ns=l.dir>0? l.s0 : l.s1, ps=lanePose(l,ns,0); if(freeAt(v.T,ps[0],ps[1],ps[2],v,1.5)){ v.s=ns; v.lat=0; v.lc=null; v.plan=null; } else { v.s=l.dir>0?l.s1:l.s0; v.speed=0; } }
         // gentle suspension response to accel
         v.pitch+=( (a<0&&v.speed>.5? .012:-.004*(vt>v.speed?1:0)) - v.pitch)*damp(4,dt);
         placeVeh(v); v.body.rotation.set(v.pitch,v.yawOff,v.roll);
@@ -251,7 +321,7 @@ export function makeNPCs(scene,R,P,city,G,web,A){
     web.splat(v.body,lp.clone(),nrm,sz);
     if(v.hits>=2||extra) web.cocoon(v.body,new THREE.Vector3(lp.x*.6,T.H*.55,lp.z*.85),new THREE.Vector3(T.W*.5,T.H*.32,Math.min(T.L*.3,1.2+v.hits*.5)));
   }
-  function update(dt,focus,cam){ if(cam) camPos=cam; simT+=dt; streamUpdate(focus); updateSignals(); updateVehicles(dt); updateTurning(dt); syncVehicles(dt); updatePeds(dt); updateCrowd(dt); lightU.value=simT; }
-  return {peds,vehicles,turning,update,pick,hit,laneDefs,addVehicle,TYPES,crowd,promote,POOL,stats:()=>({peds:peds.filter(p=>p.state!=='reserve').length,crowd:crowd.length,pedPool:peds.filter(p=>p.state==='reserve').length,vehicles:vehicles.length})};
+  function update(dt,focus,cam){ if(cam){ camPos=cam; if(focus){ const fx=focus.x-cam.x, fz=focus.z-cam.z, fl=Math.hypot(fx,fz); if(fl>.5) camFwd={x:fx/fl,z:fz/fl}; } } simT+=dt; streamUpdate(focus); updateSignals(); updateVehicles(dt); updateTurning(dt); resolveVehicles(); syncVehicles(dt); updatePeds(dt); updateCrowd(dt); lightU.value=simT; }
+  return {peds,vehicles,turning,update,pick,hit,laneDefs,addVehicle,TYPES,crowd,promote,POOL,get coll(){return collStats;},get relief(){return reliefN;},get pedColl(){return PD.pedColl;},stats:()=>({peds:peds.filter(p=>p.state!=='reserve').length,crowd:crowd.length,pedPool:peds.filter(p=>p.state==='reserve').length,vehicles:vehicles.length})};
 }
 function lerpAng(a,b,t){let d=b-a;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;return a+d*t;}
