@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { makeGrid, buildCity } from './city.js';
 import { makeSky, TIMES } from './sky.js';
 import { Hero } from './hero.js';
+import { loadVehicleModels } from './vehmodels.js';
 import { loadAssets } from './rig.js';
 import { makeNPCs } from './npc.js';
 import { makeWebFX } from './web.js';
@@ -57,6 +58,7 @@ async function init(){
   sky=makeSky(renderer,scene,camera,P,R);
   G=makeGrid(P); city=buildCity(scene,G,P,R);
   ASSETS=await loadAssets(P,m=>lmsg.textContent=m);
+  ASSETS.veh=await loadVehicleModels(P,m=>lmsg.textContent=m);
   web=makeWebFX(scene,R,P);
   hero=new Hero(scene,R,P,city,ASSETS);
   npcs=makeNPCs(scene,R,P,city,G,web,ASSETS); hero.vehSrc=npcs;
@@ -207,7 +209,7 @@ function frame(dt,render=true){
     else if(ev==='carland'){ cam.shake=Math.max(cam.shake,.3); } }
   if(hero.mode==='swing'||hero.mode==='zip'){ if(!web.ropeState.on) web.ropeAttach(hero.hand,hero.anchor,hero.L-.6); web.ropeState.len=Math.max(3,hero.L-.6); web.ropeState.anchor.copy(hero.anchor); }
   else if(web.ropeState.on) web.ropeRelease();
-  npcs.update(dt,hero.pos);
+  npcs.update(dt,hero.pos,camera.position);
   if(!window.APP.freeCam) updateCamera(dt);
   if(shootReq){ shootReq=false; doShoot(); }
   web.update(dt,hero.hand,camera.position);

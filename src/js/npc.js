@@ -3,9 +3,12 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, clamp, damp, addPatch } from './util.js';
 import { makePeds } from './peds.js';
-import { VTYPES, buildVehicleGeo, buildWheelGeo } from './vehgeo.js';
+import { VTYPES } from './vehgeo.js';
+import { makeVehicleMaterials, makeVehiclePools } from './vehmodels.js';
 
 const C=h=>new THREE.Color(h);
+// real-world car colour mix (white/black/grey/silver ~75%), sRGB hex; refined from reference photos (see NOTES_v4.md)
+const PAINT_PALETTE=['#e9eaea','#eceeee','#dfe1e1','#141517','#1b1c1f','#101112','#5c6166','#6e7378','#8e9398','#a9adb1','#b8bcc0','#22355f','#1a2a4a','#7d1218','#9b1b1e','#2e3a2f','#4a3a2c','#5b6a76'];
 const SKIN=['#f1c7a5','#e0ac85','#c68863','#a66a45','#7a4a2f','#5a3624','#f5d2b8'];
 const TOP=['#b4232c','#1f4e9c','#f2b705','#2e8b57','#efefea','#222326','#7b3fa0','#ff7a1a','#14a3a3','#d94f8a','#556b2f','#8b5a2b','#4a6fa5'];
 const BOT=['#1d2a44','#2b2b2b','#4b4f57','#6b5b45','#18324f','#c8b89a','#3b2f2a','#2f4f3f'];
@@ -25,60 +28,53 @@ export function makeNPCs(scene,R,P,city,G,web,A){
   const glassMat=new THREE.MeshPhysicalMaterial({color:0x0b0f14,metalness:.2,roughness:.04,clearcoat:1,clearcoatRoughness:.02,envMapIntensity:1.4}); R.setupMat(glassMat);
   const darkMat=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.35,roughness:.55}); R.setupMat(darkMat);
   const lightMat=new THREE.MeshBasicMaterial({vertexColors:true,fog:true,color:new THREE.Color(4,4,4)});
-  const TYPES=VTYPES;
-  const geoCache={};
+  const VM=A.veh; const TYPES={};
+  for(const t in VM.meta){ const m=VM.meta[t][0]; const b=VTYPES[t]||VTYPES.sedan;
+    TYPES[t]={...b,L:m.L,W:Math.min(m.W,(VM.meta[t][2]||m).W),H:m.H,R:m.R,wb:m.wb,top:m.top,wheelDef:m.wheels.map(w=>[w[2],w[3]]),wheels:m.wheels}; }
   function colorize(g,c){const n=g.attributes.position.count;const a=new Float32Array(n*3);for(let i=0;i<n;i++){a[i*3]=c.r;a[i*3+1]=c.g;a[i*3+2]=c.b;}g.setAttribute('color',new THREE.BufferAttribute(a,3));return g;}
   function ext(pts,width,bevel=.04){ const sh=new THREE.Shape(pts.map(p=>new THREE.Vector2(p[0],p[1])));
     const g=new THREE.ExtrudeGeometry(sh,{depth:width-bevel*2,bevelEnabled:bevel>0,bevelSize:bevel,bevelThickness:bevel,bevelSegments:2,curveSegments:6});
     g.rotateY(-Math.PI/2); g.translate(width/2-bevel,0,0); return (g.index?g.toNonIndexed():g); }
   function arch(pts,cz,r,y0){ for(let k=0;k<=8;k++){const a=Math.PI*(k/8); pts.push([cz+Math.cos(a)*r,y0+Math.sin(a)*r]);} }
-  function vgeo(type){ if(geoCache[type]) return geoCache[type]; const g=buildVehicleGeo(type); TYPES[type].top=g.top; TYPES[type].wheelDef=g.wheels; geoCache[type]=g; return g; }
-  for(const t in TYPES) vgeo(t);
-  const chromeMat=new THREE.MeshPhysicalMaterial({color:0xffffff,metalness:1,roughness:.12,clearcoat:.5,envMapIntensity:1.5}); R.setupMat(chromeMat);
-  const tyreMat=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.5,roughness:.5}); R.setupMat(tyreMat);
-  addPatch(tyreMat,sh=>{ sh.fragmentShader=sh.fragmentShader.replace('#include <metalnessmap_fragment>','#include <metalnessmap_fragment>\n float isRim=step(.2,vColor.r); metalnessFactor=isRim*.92;')
-    .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(.88,.28,step(.2,vColor.r));'); },'tyre');
   const lightU={value:0};
-  addPatch(lightMat,sh=>{ sh.uniforms.uFlash=lightU; sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float uFlash;')
-    .replace('#include <color_fragment>','#include <color_fragment>\n{ float fa=step(.0,sin(uFlash*14.))*step(.3,sin(uFlash*3.1+.6)); if(vColor.b>5.) diffuseColor.rgb*=fa*1.4+.05; else if(vColor.r>5.) diffuseColor.rgb*=(1.-fa)*1.4+.05; }'); },'flash');
-  const wheelGeo=buildWheelGeo(); const WCAP=(P.cars+P.parked+16)*6;
-  const wheelIM=new THREE.InstancedMesh(wheelGeo,tyreMat,WCAP); wheelIM.count=0; wheelIM.frustumCulled=false; wheelIM.castShadow=true; wheelIM.receiveShadow=true; wheelIM.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(wheelIM);
-  const PAINTS=['#7a0d12','#0d2a5c','#e8e8e6','#121212','#5f6468','#9aa0a6','#1e4d3a','#8a5a12','#3a1a4f','#b51e1e','#0e5e6f','#c4b9a0'];
+  const VMAT=makeVehicleMaterials(lightU,m=>R.setupMat(m));
+  const PAINTS=PAINT_PALETTE;
   const vehicles=[];
   const laneDefs=[];
   for(let i=G.coreA[0];i<=G.coreA[1];i++){ const dir=i%2===0?1:-1; for(const bx of [-3.3,0,3.3,6.6]) laneDefs.push({axis:'z',c:G.avX(i)-dir*bx,dir,bus:bx>5,i,s0:G.stZ(G.coreS[0])-30,s1:G.stZ(G.coreS[1])+30}); }
   for(let j=G.coreS[0];j<=G.coreS[1];j++){ const dir=j%2===0?1:-1; for(const dz of [-1.6,1.6]) laneDefs.push({axis:'x',c:G.stZ(j)+dz,dir,bus:false,j,s0:G.avX(G.coreA[0])-30,s1:G.avX(G.coreA[1])+30}); }
   laneDefs.forEach((l,k)=>{l.id=k;l.list=[];});
-  const pickType=(l)=>{ const r=rand(); if(l.bus) return r<.6?'bus':'taxi'; if(l.axis==='x') return r<.33?'taxi':r<.6?'sedan':r<.76?'suv':r<.8?'police':r<.92?'van':'truck'; return r<.36?'taxi':r<.57?'sedan':r<.7?'suv':r<.74?'police':r<.85?'van':r<.93?'truck':'bus'; };
-  // instanced batches: one InstancedMesh per vehicle type x material (paint / glass / trim / lights)
-  const VB={}; const vcap=P.cars+P.parked+16;
-  function vbatch(type){ if(VB[type]) return VB[type]; const g=vgeo(type);
-    const mk=(geo,mat,sh)=>{ const m=new THREE.InstancedMesh(geo,mat,vcap); m.count=0; m.frustumCulled=false; m.castShadow=sh; m.receiveShadow=sh; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(m); return m; };
-    VB[type]={n:0,ms:[mk(g.paint,paintMat,true),mk(g.glass,glassMat,true),mk(g.dark,darkMat,true),mk(g.chrome,chromeMat,false),mk(g.lights,lightMat,false)]}; return VB[type]; }
+  const SEDANS=['sedan','sedan','wagon','hatch'];
+  const pickType0=(l)=>{ const r=rand(); if(l.bus) return r<.6?'bus':'taxi'; if(l.axis==='x') return r<.33?'taxi':r<.6?'sedan':r<.76?'suv':r<.8?'police':r<.92?'van':'truck'; return r<.36?'taxi':r<.57?'sedan':r<.7?'suv':r<.74?'police':r<.85?'van':r<.93?'truck':'bus'; };
+  const pickType=l=>{ const t=pickType0(l); return t==='sedan'?SEDANS[Math.floor(rand()*SEDANS.length)]:t; };
+  const vcap=P.cars+P.parked+16; const caps={}; for(const t in TYPES) caps[t]=vcap;
+  const POOL=makeVehiclePools(scene,VM,VMAT,caps,P);
   function addVehicle(l,s,type,parked){
-    const T=TYPES[type]; const B=vbatch(type); if(B.n>=vcap) return null;
-    const col= type==='taxi'?C('#f6b500'): (type==='bus'||type==='police'||type==='truck')?C('#ffffff'): type==='van'&&rand()<.65?C('#f1f1ef'): C(PAINTS[Math.floor(rand()*PAINTS.length)]);
+    const T=TYPES[type]; if(vehicles.length>=vcap) return null;
+    const col= type==='taxi'?C('#eda634'): type==='bus'?(rand()<.4?C('#284b79'):C('#ffffff')): (type==='police'||type==='truck')?C('#ffffff'): type==='van'&&rand()<.65?C('#f1f1ef'): C(PAINTS[Math.floor(rand()*PAINTS.length)]);
     const root=new THREE.Group(), body=new THREE.Group(); root.add(body); scene.add(root);
-    const bi=B.n++; for(const m of B.ms) m.count=B.n; B.ms[0].setColorAt(bi,col); B.ms[0].instanceColor.needsUpdate=true;
-    const v={kind:'veh',type,T,root,body,B,bi,lane:l,s,speed:parked?0:T.speed*(.8+rand()*.3),vmax:T.speed*(.85+rand()*.3),hits:0,need:T.need,state:parked?'parked':'drive',
+    const v={kind:'veh',type,T,root,body,col,lane:l,s,speed:parked?0:T.speed*(.8+rand()*.3),vmax:T.speed*(.85+rand()*.3),hits:0,need:T.need,state:parked?'parked':'drive',
       lat:0,latT:0,pitch:0,pv:0,roll:0,rv:0,yawOff:0,yv:0,vf:0,vl:0,webs:[],tStop:0,lc:null,blocked:0,turn:null,plan:null,wheels:[],wa:0,steer:0,prev:new THREE.Vector3(),prevYaw:0};
-    for(const [z,r] of T.wheelDef) for(const sd of [1,-1]) if(wheelIM.count<WCAP) v.wheels.push({i:wheelIM.count++,z,r,sd,front:z>0});
+    for(const w of T.wheels) v.wheels.push({x:w[0],y:w[1],z:w[2],r:w[3],front:!!w[4],left:w[0]<0,M:new THREE.Matrix4()});
     if(!parked) l.list.push(v); vehicles.push(v); placeVeh(v); return v;
   }
   function placeVeh(v){ const l=v.lane; const lat=v.lat;
     if(l.axis==='z'){ v.root.position.set(l.c+lat,0,v.s); v.root.rotation.y=l.dir>0?0:Math.PI; }
     else { v.root.position.set(v.s,0,l.c+lat); v.root.rotation.y=l.dir>0?Math.PI/2:-Math.PI/2; } }
   const _wm=new THREE.Matrix4(), _wq=new THREE.Quaternion(), _we=new THREE.Euler(), _wp=new THREE.Vector3(), _ws=new THREE.Vector3();
-  function syncVehicles(dt){ for(const v of vehicles){ v.root.updateMatrixWorld(true); for(const m of v.B.ms) m.setMatrixAt(v.bi,v.body.matrixWorld);
-      // wheels: roll from the actual forward displacement, steer from the yaw rate
+  const LODS=VM.lods; let camPos=null;
+  function syncVehicles(dt){ POOL.begin(); for(const v of vehicles){ v.root.updateMatrixWorld(true);
       const y=v.root.rotation.y, dx=v.root.position.x-v.prev.x, dz=v.root.position.z-v.prev.z; const fwd=dx*Math.sin(y)+dz*Math.cos(y);
       let dy=y-v.prevYaw; while(dy>Math.PI)dy-=2*Math.PI; while(dy<-Math.PI)dy+=2*Math.PI;
       if(Math.abs(fwd)<5){ v.wa+=fwd/Math.max(.2,v.T.R); const st=Math.abs(fwd)>1e-3?Math.atan(v.T.wb*dy/fwd):0; v.steer+=(clamp(st,-.6,.6)-v.steer)*.25; }
       v.prev.copy(v.root.position); v.prevYaw=y;
-      for(const w of v.wheels){ _wp.set(w.sd*(v.T.W/2-.13-(v.type==='bus'||v.type==='truck'?.05:0)),w.r,w.z); _we.set(w.sd>0?v.wa:-v.wa,(w.front?v.steer:0)+(w.sd>0?0:Math.PI),0,'YXZ'); _wq.setFromEuler(_we);
-        const wd=v.type==='bus'||v.type==='truck'?.3:.24; _ws.set(wd,w.r,w.r); _wm.compose(_wp,_wq,_ws).premultiply(v.body.matrixWorld); wheelIM.setMatrixAt(w.i,_wm); } }
-    wheelIM.instanceMatrix.needsUpdate=true;
-    for(const k in VB) for(const m of VB[k].ms) m.instanceMatrix.needsUpdate=true; }
+      const cp=camPos||v.root.position; const d=v.root.position.distanceTo(cp);
+      let lod=LODS[LODS.length-1]; if(d<70&&LODS.includes(1)) lod=1; if(d<26&&LODS.includes(0)) lod=0;
+      if(d>420) continue; // beyond fog: skip draw
+      for(const w of v.wheels){ _wp.set(w.x,w.y,w.z); _we.set(v.wa,(w.front?v.steer:0),0,'YXZ'); _wq.setFromEuler(_we); _ws.set(1,1,1); w.M.compose(_wp,_wq,_ws).premultiply(v.body.matrixWorld); }
+      POOL.put(v.type,lod,v.body.matrixWorld,v.col,v.wheels); }
+    POOL.end();
+  }
   // ---- turning at intersections (quadratic Bezier through the lane-line corner) ----
   const TR=7; const turning=[];
   function crossLanes(l,key){ return laneDefs.filter(t=>t.axis!==l.axis&&!t.bus&&(l.axis==='z'?t.j===key:t.i===key)); }
@@ -253,7 +249,7 @@ export function makeNPCs(scene,R,P,city,G,web,A){
     web.splat(v.body,lp.clone(),nrm,sz);
     if(v.hits>=2||extra) web.cocoon(v.body,new THREE.Vector3(lp.x*.6,T.H*.55,lp.z*.85),new THREE.Vector3(T.W*.5,T.H*.32,Math.min(T.L*.3,1.2+v.hits*.5)));
   }
-  function update(dt,focus){ simT+=dt; streamUpdate(focus); updateSignals(); updateVehicles(dt); updateTurning(dt); syncVehicles(dt); updatePeds(dt); updateCrowd(dt); lightU.value=simT; }
+  function update(dt,focus,cam){ if(cam) camPos=cam; simT+=dt; streamUpdate(focus); updateSignals(); updateVehicles(dt); updateTurning(dt); syncVehicles(dt); updatePeds(dt); updateCrowd(dt); lightU.value=simT; }
   return {peds,vehicles,turning,update,pick,hit,laneDefs,addVehicle,TYPES,crowd,stats:()=>({peds:peds.filter(p=>p.state!=='reserve').length,crowd:crowd.length,pedPool:peds.filter(p=>p.state==='reserve').length,vehicles:vehicles.length})};
 }
 function lerpAng(a,b,t){let d=b-a;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;return a+d*t;}

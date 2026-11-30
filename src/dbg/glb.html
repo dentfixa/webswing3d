@@ -1,0 +1,24 @@
+<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}</style>
+<script type="importmap">{"imports":{"three":"../vendor/three/three.module.js","three/addons/":"../vendor/three/addons/"}}</script></head><body>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+const Q=new URLSearchParams(location.search);
+const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true}); r.setSize(innerWidth,innerHeight); document.body.appendChild(r.domElement); r.toneMapping=THREE.NeutralToneMapping; r.shadowMap.enabled=true;
+const sc=new THREE.Scene(); sc.background=new THREE.Color(.62,.7,.8); const pm=new THREE.PMREMGenerator(r); sc.environment=pm.fromScene(new RoomEnvironment(),.04).texture; sc.environmentIntensity=.8;
+const dl=new THREE.DirectionalLight(0xfff0dd,2.6); dl.position.set(-8,14,10); dl.castShadow=true; Object.assign(dl.shadow.camera,{left:-30,right:30,top:20,bottom:-20}); dl.shadow.mapSize.set(2048,2048); sc.add(dl);
+const g=new THREE.Mesh(new THREE.PlaneGeometry(300,300),new THREE.MeshStandardMaterial({color:0x44474c,roughness:.9})); g.rotation.x=-Math.PI/2; g.receiveShadow=true; sc.add(g);
+const ktx=new KTX2Loader().setTranscoderPath('../vendor/three/addons/libs/basis/').detectSupport(r);
+const L=new GLTFLoader().setKTX2Loader(ktx).setMeshoptDecoder(MeshoptDecoder);
+const files=(Q.get('f')||'').split(','); let x=0; const gap=+(Q.get('gap')||1); const mixers=[];
+for(const f of files){ const G=await L.loadAsync('../assets_src/'+f); const o=G.scene; o.traverse(m=>{if(m.isMesh){m.castShadow=true;m.receiveShadow=true;}});
+  const b=new THREE.Box3().setFromObject(o); const w=b.max.x-b.min.x; x+=w/2; o.position.x=x; x+=w/2+gap; o.rotation.y=+(Q.get('yaw')||.5); sc.add(o);
+  if(G.animations.length&&Q.get('anim')){ const mx=new THREE.AnimationMixer(o); const c=G.animations.find(a=>a.name===Q.get('anim'))||G.animations[0]; mx.clipAction(c).play(); mx.update(+(Q.get('t')||.3)); }
+  console.log(f, JSON.stringify(b.min), JSON.stringify(b.max)); }
+const cam=new THREE.PerspectiveCamera(+(Q.get('fov')||30),innerWidth/innerHeight,.05,500);
+const v=(Q.get('cam')||`${x/2},${x*.25},${x*1.1},${x/2},${Q.get('ly')||1},0`).split(',').map(Number); cam.position.set(v[0],v[1],v[2]); cam.lookAt(v[3],v[4],v[5]);
+r.render(sc,cam); window.DONE=true;
+</script></body></html>

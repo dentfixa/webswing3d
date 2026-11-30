@@ -1,0 +1,25 @@
+<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}</style>
+<script type="importmap">{"imports":{"three":"../vendor/three/three.module.js","three/addons/":"../vendor/three/addons/"}}</script></head><body>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { loadVehicleModels, makeVehicleMaterials, makeVehiclePools } from '../js/vehmodels.js';
+const Q=new URLSearchParams(location.search);
+const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true}); r.setSize(innerWidth,innerHeight); document.body.appendChild(r.domElement); r.toneMapping=THREE.NeutralToneMapping; r.toneMappingExposure=+(Q.get('exp')||1); r.shadowMap.enabled=true;
+const sc=new THREE.Scene(); sc.background=new THREE.Color(.62,.7,.8); const pm=new THREE.PMREMGenerator(r); sc.environment=pm.fromScene(new RoomEnvironment(),.04).texture; sc.environmentIntensity=.7;
+const dl=new THREE.DirectionalLight(0xfff0dd,2.8); dl.position.set(-10,16,12); dl.castShadow=true; Object.assign(dl.shadow.camera,{left:-40,right:40,top:25,bottom:-25}); dl.shadow.mapSize.set(2048,2048); sc.add(dl); sc.add(new THREE.HemisphereLight(0xbfd4ff,0x3a3a3a,.5));
+const g=new THREE.Mesh(new THREE.PlaneGeometry(400,400),new THREE.MeshStandardMaterial({color:0x3f4246,roughness:.92})); g.rotation.x=-Math.PI/2; g.receiveShadow=true; sc.add(g);
+const lod=+(Q.get('lod')||0); const P={lite:lod===2&&!Q.get('ultra'),ultra:lod===0};
+const VM=await loadVehicleModels(P); VM.lods=[lod];
+const mats=makeVehicleMaterials({value:+(Q.get('ft')||.05)});
+const types=(Q.get('types')||'sedan,wagon,hatch,taxi,suv,police,van,truck,bus').split(',');
+const cols={sedan:'#7d1218',wagon:'#5c6166',hatch:'#22355f',taxi:Q.get('taxi')||'#eda634',suv:'#141517',police:'#fff',van:'#eceeee',truck:'#eceeee',bus:Q.get('bus')||'#fff'};
+const caps={}; for(const t of types) caps[t]=1; const pool=makeVehiclePools(sc,VM,mats,caps,{lite:false});
+pool.begin(); let x=0; const yaw=+(Q.get('yaw')||.6); const gap=+(Q.get('gap')||1.4);
+for(const t of types){ const m=VM.meta[t][0]; x+=m.W/2+gap/2; const M=new THREE.Matrix4().compose(new THREE.Vector3(x,0,0),new THREE.Quaternion().setFromEuler(new THREE.Euler(0,yaw,0)),new THREE.Vector3(1,1,1));
+  const wh=m.wheels.map(w=>({left:w[0]<0,M:new THREE.Matrix4().makeTranslation(w[0],w[1],w[2]).premultiply(M)})); pool.put(t,lod,M,new THREE.Color(cols[t]),wh); x+=m.W/2+gap/2+ (Q.get('spread')?m.L*.35:0); }
+pool.end();
+const cam=new THREE.PerspectiveCamera(+(Q.get('fov')||30),innerWidth/innerHeight,.05,500);
+const v=(Q.get('cam')||`${x/2},${x*.22},${x*1.05},${x/2},1,0`).split(',').map(Number); cam.position.set(v[0],v[1],v[2]); cam.lookAt(v[3],v[4],v[5]);
+r.render(sc,cam); window.DONE=true;
+</script></body></html>
