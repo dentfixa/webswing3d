@@ -206,3 +206,27 @@ Rules: licences CC0/CC-BY only (record author/licence/url/sha256 in CREDITS.md);
   - before: shots/v4/ws4_coll_before_veh.jpg (bus through bus), ws4_coll_before_ped2.jpg (two people merged);
   - after: ws4_coll_after2_jam_high.jpg, ws4_coll_after_jam_high.jpg, ws4_coll_after_jam_ultra.jpg, ws4_coll_after_crowd_high.jpg, ws4_coll_after_crowd_ultra.jpg.
 - **Smoke:** web attach 25/32/40 m/s unchanged (65/76/69 m ahead); climb log unchanged (Shift attach, stays on, W/S/D, Space g_fit 9.77, no-Shift no grab, mantle 20.5).
+
+## t37 — web hit point = on-screen crosshair (2026-11-30 KST)
+- **Before:** `findAnchor(aim,.3)` searched a cone 5–20° yaw / 40–69° up around a point ahead of the hero's predicted position, so the web landed beside or above the crosshair, not on it.
+- **Now:** `hero.crossHit()` is called when the web fires.
+  - It casts the camera's centre ray, which is exactly where the `#cross` div sits at 50%/50%. main.js passes `camera.getWorldPosition/Direction` into `hero.aimO/aimD` every frame.
+  - The ray starts at the hero's depth along the ray, so it never hits the hero's own body or anything between the camera and the hero.
+  - It takes the first building hit within 180 m. Hits closer than 2.5 m to the hero don't count.
+  - The tip flies on the t31 intercept (220 m/s plus hero velocity) to that exact point; the swing attaches there with `attach(...,preset)`. The hand and side still follow the hero's right vector.
+- **Miss:** with no building in range there is no attach. A visual web flies 60 m along the ray, the 'webmiss' event fires, and a toast shows "크로스헤어를 건물에 맞춰 웹을 쏘세요". There is no side or behind fallback, because a fallback would contradict "the crosshair decides".
+- **Crosshair** turns red (`lock`) only when crossHit() is valid (checked every 3rd frame).
+- **Fixed at fire time (not tracking):** the point is locked when you fire. Buildings are static, so the tip lands where the crosshair was when fired. Tracking would make the anchor slide across the facade during the 0.2–0.5 s flight.
+- **Measured** (chk/cross1.log, q=high 800×500):
+  - The web target matched the crosshair hit at 0.000 m in every case.
+  - The anchor at land was 0.050 m from the hit, which is the deliberate normal offset.
+  - Screen offset of the anchor at land, from the crosshair: chase standing 0,−4 px; chase 25 m/s −2,11; chase 40 m/s 2,9; FPS (moving ~49 m/s) 0,16; FPS 25 m/s −1,9.
+  - This screen offset comes from the camera moving during the flight; at fire time the offset is ≤0.002 ndc.
+  - 0–1° off the camera heading, always in front.
+- **Miss test:** hero 420 m up, aiming level: ray hit none → webFly false, events ["webmiss"], crosshair not red (chk/cross_miss.log).
+- **Stills:** shots/v4/ws4_cross_{chase_stand,chase_25,chase_40,fp_stand,fp_25}_{0aim,1mid,2land}.jpg. The `_xh.jpg` copies have the crosshair drawn at screen centre, because the DOM crosshair is not in the canvas grab. `_sheet.jpg` puts all three side by side.
+- **Smoke:** no ped overlap >5 cm in 25 samples (chk/t37_coll.log); climb unchanged (g_fit 9.766, mantle 20.5; chk/t37_climb.log, shots ws4_t37smoke_climb_*); cars 0 overlapping pairs in 30 samples (max 0.02 m), people min 0.60 m apart (chk/t37_vcoll.log).
+- **Known feel issues:**
+  - In chase view the camera centres the hero just under the crosshair, so his body can cover the crosshair as the swing starts.
+  - Aiming low gives a low anchor and a short swing.
+  - Far hits (100+ m) take ~0.5 s to land.

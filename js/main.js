@@ -192,6 +192,7 @@ function updateCamera(dt){
 }
 // ---------- loop ----------
 let last=performance.now(), simTime=0;
+let crossK=0, crossOn=null;
 function frame(dt,render=true){
   dt=Math.min(dt,1/20); simTime+=dt;
   I.mx=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+J.x;
@@ -201,8 +202,10 @@ function frame(dt,render=true){
   I.grip2=!!keys.KeyC||(mouseSwing&&!!keys.KeyE); // hold C (or E on top of the mouse swing) = both hands on the rope
   if(cam.mode==='fp') hero.fpYaw=Math.atan2(-Math.sin(cam.yaw),-Math.cos(cam.yaw));
   I.zip=zipReq||!!window.APP.forceZip; zipReq=false; window.APP.forceZip=false; if(I.zip){ I.zipDir=camera.getWorldDirection(new THREE.Vector3()); if(I.zipDir.y<.05) I.zipDir.y=Math.max(I.zipDir.y,.12); I.zipDir.normalize(); }
+  camera.updateMatrixWorld(); hero.aimO=camera.getWorldPosition(hero.aimO||new THREE.Vector3()); hero.aimD=camera.getWorldDirection(hero.aimD||new THREE.Vector3()); // t37 crosshair ray (screen centre) of the frame on screen
   hero.update(dt,I,cam.yaw); I.jump=false; I.zip=false;
   for(const ev of hero.events.splice(0)){ if(ev==='noanchor') toast('근처에 웹을 붙일 건물이 없어요');
+    else if(ev==='webmiss'){ if(hero.missPt) web.shoot(hero.hand,hero.missPt,null); toast('크로스헤어를 건물에 맞춰 웹을 쏘세요'); }
     else if(ev==='attach'){ cam.shake=Math.max(cam.shake,.55); cam.punch+=4; }
     else if(ev==='bounce'){ cam.shake=Math.max(cam.shake,.4+hero.stretch*2); cam.punch+=hero.stretch*14; }
     else if(ev==='snap'){ cam.shake=Math.max(cam.shake,1); }
@@ -220,7 +223,7 @@ function frame(dt,render=true){
   web.update(dt,hero.hand,camera.position);
   sky.update(hero.pos);
   if(toastT>0){toastT-=dt; if(toastT<=0) toastEl.style.opacity=0;}
-  document.getElementById('cross').classList.toggle('lock',cam.mode==='fp'||true);
+  if((crossK=(crossK+1)%3)===0){ const ok=!!hero.crossHit(); if(ok!==crossOn){ crossOn=ok; document.getElementById('cross').classList.toggle('lock',ok); } } // t37: red = the crosshair is on a building the web can reach (180 m)
   const kmh=Math.round(hero.speed*3.6); document.getElementById('speed').textContent=`${kmh} km/h`;
   document.getElementById('smode').innerHTML=`${hero.mode==='swing'?'<b>웹스윙</b>':hero.mode==='zip'?'<b>웹집</b>':hero.mode==='climb'?'<b>벽 오르기</b> <small>(WASD 이동 · Space 떨어지기)</small>':hero.mode==='air'?'공중':hero.onCar?'<b>차 위</b>':'지상'} · ${cam.mode==='fp'?'1인칭':'3인칭'} · ${LITE?'라이트(모바일)':ULTRA?'울트라':'고화질'}`;
   const f=post.fin.uniforms; f.uExposure.value=sky.state.exposure*(Q.has('exp')?+Q.get('exp'):1); f.uTime.value=simTime; f.uSpeed.value=clamp((hero.speed-16)/26,0,1)*(cam.mode==='fp'?1:.8);

@@ -67,7 +67,7 @@ The fall direction follows the shot direction.
 - **Traffic and crowds are solid:** cars never drive through each other (they brake for anything in their path, queue, keep junctions clear and only turn when the exit is free); people on the sidewalks sidestep and slow down for each other instead of walking through. Hero vs car/person behaviour is unchanged.
 - **Shift climb:** Shift + move into a wall grabs it (UI: 벽 잡기). Once on, he stays on the wall after you release Shift. W/S (↑/↓) climb up/down, A/D (←/→) move sideways, no input = paused with hands and feet on the wall. Space pushes off and drops him (falls at g; short re-grab cooldown). At the roof edge he mantles over. Without Shift a wall never grabs him.
 - Gravity is a real 9.81 m/s² with weak air drag (terminal ≈74 m/s); the fall pose follows fall speed.
-- Webs fire 20–50° diagonally left or right of where you look (alternating, angled upward, never behind you), from the hand on that side.
+- **Crosshair aim:** the web hits exactly the building point under the on-screen crosshair (first facade along the camera's centre ray, 2.5–180 m from the hero, in chase and first-person). The point is fixed when you fire; the tip flies there and the swing starts on it. The crosshair turns red only when a building is in range; if it isn't, the web misses (no swing) and a hint appears. The rope still leaves the active hand.
 - Desktop traffic is denser (high 420 moving + 56 parked, ultra 520 + 72); lite unchanged.
 
 ### Vehicles

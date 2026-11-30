@@ -167,6 +167,15 @@ export class Hero{
     p.addScaledVector(v,h); }
   // v4b aim: the web goes diagonally forward-left or forward-right of where the player looks (about 20-55 deg off the view,
   // alternating sides like a classic swing, rising 25-65 deg). Points behind the hero / camera are never picked.
+  // t37: aim = the camera's centre ray (the on-screen crosshair sits at the exact screen centre) from the frame the player saw.
+  // The ray starts at the hero's depth along it, so nothing between the chase camera and the hero (or his own body) is hit;
+  // first building box hit within 180 m is the anchor. Nothing hit -> a clear miss (no attach), never a substitute point.
+  crossHit(){ if(!this.aimD||this.aimD.lengthSq()<.5) return null; const o=this.aimO, d=this.aimD;
+    const s0=Math.max(0,(this.pos.x-o.x)*d.x+(this.pos.y+.6-o.y)*d.y+(this.pos.z-o.z)*d.z); const st=o.clone().addScaledVector(d,s0);
+    const h=this.city.raycast(st,d,180); if(!h) { this.missPt=st.clone().addScaledVector(d,60); return null; }
+    if(h.point.distanceTo(this.pos)<2.5){ this.missPt=h.point.clone(); return null; }
+    const r=new THREE.Vector3(Math.cos(this.yaw),0,-Math.sin(this.yaw)); const side=(h.point.x-this.pos.x)*r.x+(h.point.z-this.pos.z)*r.z>0?-1:1;
+    this.aimHit=h.point.clone(); return {point:h.point.clone(),normal:h.normal.clone(),box:h.box,t:h.t+s0,side}; }
   findAnchor(fwd,lead=0){
     // t28: the web goes UP and FORWARD of the view: anchor 5-20 deg off the camera's forward (small L/R alternation so swings chain),
     // 40-69 deg above the horizon and clearly ahead; never behind, never a near-level side attach. Wider fallback only if nothing fits.
@@ -242,8 +251,8 @@ export class Hero{
     // t31: the web is a real projectile. It leaves the hand with v = u*WEB_S + hero.vel (the hero's own velocity is added), u solved so the
     // tip intercepts the anchor; the swing only starts when the tip arrives. Relative to the body the tip always flies straight out along u.
     if(I.swing && this.mode!=='swing' && !this.swingLock && !this.webFly){ const vh=this.vel.clone().setY(0); const aim=(this.mode!=='ground'&&vh.lengthSq()>25&&vh.normalize().dot(fwd)>.3)?fwd.clone().lerp(vh,.25).normalize():fwd;
-      const h=this.findAnchor(aim,.3); this.chainNext=false; this.chainArm=false;
-      if(!h){ this.events.push('noanchor'); this.swingLock=true; }
+      const h=this.crossHit(); this.chainNext=false; this.chainArm=false; // t37: the anchor is exactly what the crosshair points at
+      if(!h){ this.events.push('webmiss'); this.swingLock=true; }
       else { const A=h.point.clone().addScaledVector(h.normal,.05); const h0=(this.hand.lengthSq()>0?this.hand:this.pos).clone(); const R=A.clone().sub(h0), V=this.vel.clone(), S=this.P.webSpeed||220;
         const a=V.lengthSq()-S*S, b=-2*R.dot(V), c=R.lengthSq(); const disc=Math.max(0,b*b-4*a*c); let t=(-b-Math.sqrt(disc))/(2*a); if(!(t>0)) t=(-b+Math.sqrt(disc))/(2*a); if(!(t>0)) t=R.length()/S;
         const u=R.clone().addScaledVector(V,-t).multiplyScalar(1/(S*t)); const vt=u.clone().multiplyScalar(S).add(V);
