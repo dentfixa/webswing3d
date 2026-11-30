@@ -116,7 +116,7 @@ export function makeNPCs(scene,R,P,city,G,web,A){
   // (2) hard pass after all motion: an overlapping pair is resolved by rolling the mover back to its last (non-overlapping) state
   // (3) free-spot checks before spawn / lane wrap / streaming respawn
   const VCELL=12, VG=new Map(); const vkey=(cx,cz)=>cx*8192+cz;
-  function vbox(v,o){ const p=v.root.position,y=v.root.rotation.y; o.x=p.x; o.z=p.z; o.fx=Math.sin(y); o.fz=Math.cos(y); o.hl=v.T.L/2; o.hw=v.T.W/2; return o; }
+  function vbox(v,o){ const p=v.root.position,y=(v.phys||v.state==='wreck')&&v.pyaw!==undefined?v.pyaw:v.root.rotation.y; /* t40: web-thrown cars carry a full quaternion; pyaw = their heading */ o.x=p.x; o.z=p.z; o.fx=Math.sin(y); o.fz=Math.cos(y); o.hl=v.T.L/2; o.hw=v.T.W/2; return o; }
   function boxAt(T,x,z,y,o){ o.x=x; o.z=z; o.fx=Math.sin(y); o.fz=Math.cos(y); o.hl=T.L/2; o.hw=T.W/2; return o; }
   function vOverlap(a,b){ const dx=b.x-a.x, dz=b.z-a.z; let m=1e9;
     for(let k=0;k<4;k++){ const ax=k===0?a.fx:k===1?-a.fz:k===2?b.fx:-b.fz, az=k===0?a.fz:k===1?a.fx:k===2?b.fz:b.fx;
@@ -151,7 +151,8 @@ export function makeNPCs(scene,R,P,city,G,web,A){
   let collStats={pairs:0,reverted:0,pushed:0,maxDepth:0}; let maxHL=0; for(const t in TYPES) maxHL=Math.max(maxHL,TYPES[t].L/2);
   function resolveVehicles(){ collStats.pairs=0; collStats.reverted=0; collStats.pushed=0; collStats.maxDepth=0;
     for(let it=0;it<4;it++){ if(it) vgrid(); else for(const v of vehicles) vbox(v,v.bx); let found=0; // iteration 0 reuses the start-of-frame grid (cars moved < 1 m; query radius has slack)
-      for(const a of vehicles){ const ba=a.bx; vnear(ba.x,ba.z,ba.hl+maxHL+1,b=>{ if(b.uid<=a.uid) return; const bb=b.bx, rr=ba.hl+bb.hl+.1; if(Math.abs(bb.x-ba.x)>rr||Math.abs(bb.z-ba.z)>rr) return; const d=vOverlap(ba,bb); if(d<=.02) return; found++; if(it===0){collStats.pairs++; if(d>collStats.maxDepth) collStats.maxDepth=d;}
+      for(const a of vehicles){ const ba=a.bx; vnear(ba.x,ba.z,ba.hl+maxHL+1,b=>{ if(b.uid<=a.uid) return; const bb=b.bx, rr=ba.hl+bb.hl+.1; if(Math.abs(bb.x-ba.x)>rr||Math.abs(bb.z-ba.z)>rr) return; const d=vOverlap(ba,bb); if(d<=.02) return; if((a.phys||b.phys)&&(a.phys?a:b).root.position.y>(a.phys?b:a).T.H-.1) return; found++; if(it===0){collStats.pairs++; if(d>collStats.maxDepth) collStats.maxDepth=d;}
+          if(a.phys||b.phys){ if(a.phys&&b.phys) return; const o=a.phys?b:a, ph=a.phys?a:b; if(revert(o)){ o.blocker=ph; vbox(o,o.bx); collStats.reverted++; return; } const nx=o.bx.x-ph.bx.x, nz=o.bx.z-ph.bx.z, nl=Math.hypot(nx,nz)||1; o.root.position.x+=nx/nl*(d+.06); o.root.position.z+=nz/nl*(d+.06); vbox(o,o.bx); collStats.pushed++; return; } // t40
           const ma=a.pp&&a.pp.ok?Math.hypot(a.root.position.x-a.pp.x,a.root.position.z-a.pp.z)+Math.abs(a.root.rotation.y-a.pp.y):0, mb=b.pp&&b.pp.ok?Math.hypot(b.root.position.x-b.pp.x,b.root.position.z-b.pp.z)+Math.abs(b.root.rotation.y-b.pp.y):0;
           let m=null; if(ma>1e-5||mb>1e-5) m=ma>=mb?a:b; if(m&&revert(m)){ m.blocker=m===a?b:a; m.revT=(m.revT||0)+1; vbox(m,m.bx); collStats.reverted++; return; }
           // nobody moved (overlap from before): push the follower (the one heading into the other) back out; parked cars never move
@@ -279,7 +280,7 @@ export function makeNPCs(scene,R,P,city,G,web,A){
       const dh=Math.hypot(d.x,d.z)||1e-6; const t=((c.x-o.x)*d.x+(c.z-o.z)*d.z)/(dh*dh); if(t<1||t>bt) continue;
       const px=o.x+d.x*t-c.x, pz=o.z+d.z*t-c.z, py=o.y+d.y*t-(c.y+cy); const lat=Math.hypot(px,pz);
       if(lat<rr&&Math.abs(py)<hh){ bt=t; best={npc:a,t,point:new THREE.Vector3().copy(o).addScaledVector(d,t),lat,auto:false}; } }
-    for(const v of vehicles){ inv.copy(v.root.matrixWorld).invert(); ray.origin.copy(o).applyMatrix4(inv); ray.direction.copy(d).transformDirection(inv);
+    for(const v of vehicles){ { const c=v.root.position, rx=c.x-o.x, ry=c.y-o.y, rz=c.z-o.z, t=rx*d.x+ry*d.y+rz*d.z; if(t<-8||t>bt+8) continue; const R=v.T.L*.5+v.T.H; if(rx*rx+ry*ry+rz*rz-t*t>R*R) continue; } inv.copy(v.root.matrixWorld).invert(); ray.origin.copy(o).applyMatrix4(inv); ray.direction.copy(d).transformDirection(inv);
       box.min.set(-v.T.W/2,0,-v.T.L/2); box.max.set(v.T.W/2,v.T.H,v.T.L/2); const hp=ray.intersectBox(box,tmp); if(!hp)continue;
       const lp=hp.clone(); const wp=hp.clone().applyMatrix4(v.root.matrixWorld); const t=wp.distanceTo(o); if(t<bt){bt=t;best={npc:v,t,point:wp,local:lp,auto:false};} }
     if(best||!cone) return best;
@@ -293,7 +294,7 @@ export function makeNPCs(scene,R,P,city,G,web,A){
     if(n.kind==='crowd'){ const p=promote(n); if(!p) return {type:'ped',region:'none',state:'walk'}; n=p; h.npc=p; }
     if(n.kind==='ped') return PD.hitPed(n,h,shotDir,onFlee);
     // vehicle
-    const v=n; if(v.state==='stopped'||v.state==='stopping'){ addVehWeb(v,h,true); return {type:'veh',region:'extra',hits:v.hits,need:v.need,veh:v.type}; }
+    const v=n; if(v.state==='stopped'||v.state==='stopping'||v.phys||v.state==='wreck'){ addVehWeb(v,h,true); return {type:'veh',region:'extra',hits:v.hits,need:v.need,veh:v.type}; }
     v.hits++; const lp=h.local||new THREE.Vector3(); const hl=v.T.L/2;
     let region= lp.z>hl*.45?'front': lp.z<-hl*.45?'rear':'side';
     addVehWeb(v,h,false);
@@ -321,7 +322,14 @@ export function makeNPCs(scene,R,P,city,G,web,A){
     web.splat(v.body,lp.clone(),nrm,sz);
     if(v.hits>=2||extra) web.cocoon(v.body,new THREE.Vector3(lp.x*.6,T.H*.55,lp.z*.85),new THREE.Vector3(T.W*.5,T.H*.32,Math.min(T.L*.3,1.2+v.hits*.5)));
   }
-  function update(dt,focus,cam){ if(cam){ camPos=cam; if(focus){ const fx=focus.x-cam.x, fz=focus.z-cam.z, fl=Math.hypot(fx,fz); if(fl>.5) camFwd={x:fx/fl,z:fz/fl}; } } simT+=dt; streamUpdate(focus); updateSignals(); updateVehicles(dt); updateTurning(dt); resolveVehicles(); syncVehicles(dt); updatePeds(dt); updateCrowd(dt); lightU.value=simT; }
-  return {peds,vehicles,turning,update,pick,hit,laneDefs,addVehicle,TYPES,crowd,promote,POOL,get coll(){return collStats;},get relief(){return reliefN;},get pedColl(){return PD.pedColl;},stats:()=>({peds:peds.filter(p=>p.state!=='reserve').length,crowd:crowd.length,pedPool:peds.filter(p=>p.state==='reserve').length,vehicles:vehicles.length})};
+  let physHook=null, lastFocus=null;
+  function detach(v){ if(v.lane&&v.lane.list){ const i=v.lane.list.indexOf(v); if(i>=0) v.lane.list.splice(i,1); } if(v.turn){ const i=turning.indexOf(v); if(i>=0) turning.splice(i,1); v.turn=null; } v.lc=null; v.plan=null; }
+  function restore(v){ // t40: a web-thrown wreck goes back where it belongs once the player can't see it
+    const c=v.root.position; if(camPos){ const dx=c.x-camPos.x, dz=c.z-camPos.z; if(Math.hypot(dx,dz)<60&&!(camFwd&&dx*camFwd.x+dz*camFwd.z<-8)) return false; }
+    const reset=y=>{ v.root.quaternion.identity(); v.root.rotation.set(0,y,0); v.root.position.y=0; v.body.rotation.set(0,0,0); v.pitch=v.roll=v.pv=v.rv=0; v.pyaw=undefined; v.yawOff=0; v.reaction=null; };
+    if(v.home){ if(!freeAt(v.T,v.home.x,v.home.z,v.home.y,v,.3)) return false; reset(v.home.y); v.root.position.x=v.home.x; v.root.position.z=v.home.z; v.state='parked'; v.home=null; return true; }
+    if(!lastFocus) return false; const y0=v.root.rotation.y; reset(v.root.rotation.y); v.state='drive'; v.hits=0; if(relocate(v,lastFocus,true)) return true; v.state='wreck'; v.root.rotation.y=y0; return false; }
+  function update(dt,focus,cam){ if(cam){ camPos=cam; if(focus){ const fx=focus.x-cam.x, fz=focus.z-cam.z, fl=Math.hypot(fx,fz); if(fl>.5) camFwd={x:fx/fl,z:fz/fl}; } } simT+=dt; if(focus) lastFocus=focus; streamUpdate(focus); updateSignals(); updateVehicles(dt); updateTurning(dt); if(physHook){ vgrid(); physHook(dt); vgrid(); } resolveVehicles(); syncVehicles(dt); updatePeds(dt); updateCrowd(dt); lightU.value=simT; }
+  return {X:{vbox,vOverlap,vnear,get maxHL(){return maxHL;},detach,restore},pedPos,setPhys(f){physHook=f;},peds,vehicles,turning,update,pick,hit,laneDefs,addVehicle,TYPES,crowd,promote,POOL,get coll(){return collStats;},get relief(){return reliefN;},get pedColl(){return PD.pedColl;},stats:()=>({peds:peds.filter(p=>p.state!=='reserve').length,crowd:crowd.length,pedPool:peds.filter(p=>p.state==='reserve').length,vehicles:vehicles.length})};
 }
 function lerpAng(a,b,t){let d=b-a;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;return a+d*t;}

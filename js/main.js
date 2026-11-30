@@ -5,6 +5,7 @@ import { Hero } from './hero.js';
 import { loadVehicleModels } from './vehmodels.js';
 import { loadAssets } from './rig.js';
 import { makeNPCs } from './npc.js';
+import { makeGrab } from './grab.js';
 import { makeWebFX } from './web.js';
 import { makePost } from './post.js';
 import { clamp, damp } from './util.js';
@@ -53,7 +54,7 @@ renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();d
 const scene=new THREE.Scene();
 const camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,P.far);
 const R={uniforms:{uNight:{value:0},uInterior:{value:.4},uSunCol:{value:new THREE.Color()},uSunDir:{value:new THREE.Vector3()}},setupMat:m=>m};
-let sky,G,city,hero,npcs,web,post,wet=null,ASSETS=null;
+let sky,G,city,hero,npcs,web,post,grab=null,wet=null,ASSETS=null;
 const tstart=performance.now();
 async function init(){
   sky=makeSky(renderer,scene,camera,P,R);
@@ -63,6 +64,7 @@ async function init(){
   web=makeWebFX(scene,R,P);
   hero=new Hero(scene,R,P,city,ASSETS);
   npcs=makeNPCs(scene,R,P,city,G,web,ASSETS); hero.vehSrc=npcs;
+  grab=makeGrab({npcs,city,hero,web,P}); npcs.setPhys(dt=>grab.step(dt)); hero.npcPick=(o,d,m)=>npcs.pick(o,d,m,0); hero.npcPoint=h=>grab.pointOf(h); // t40 web grab
   post=makePost(renderer,scene,camera,P);
   if(P.wet&&Q.get('wet')!=='0') wet=makeWet(renderer,scene,camera,P,city);
   window.APP.fogMats=bindFog(scene);
@@ -205,7 +207,9 @@ function frame(dt,render=true){
   camera.updateMatrixWorld(); hero.aimO=camera.getWorldPosition(hero.aimO||new THREE.Vector3()); hero.aimD=camera.getWorldDirection(hero.aimD||new THREE.Vector3()); // t37 crosshair ray (screen centre) of the frame on screen
   hero.update(dt,I,cam.yaw); I.jump=false; I.zip=false;
   for(const ev of hero.events.splice(0)){ if(ev==='noanchor') toast('근처에 웹을 붙일 건물이 없어요');
-    else if(ev==='webmiss'){ if(hero.missPt) web.shoot(hero.hand,hero.missPt,null); toast('크로스헤어를 건물에 맞춰 웹을 쏘세요'); }
+    else if(ev==='grabland'){ if(!grab.bind(hero.grabReq)) toast('놓쳤어요'); }
+    else if(ev==='grabmiss'){ if(hero.missPt) web.shoot(hero.hand,hero.missPt,null); toast('웹이 빗나갔어요'); }
+    else if(ev==='webmiss'){ if(hero.missPt) web.shoot(hero.hand,hero.missPt,null); toast('크로스헤어를 건물·사람·차에 맞춰 웹을 쏘세요'); }
     else if(ev==='attach'){ cam.shake=Math.max(cam.shake,.55); cam.punch+=4; }
     else if(ev==='bounce'){ cam.shake=Math.max(cam.shake,.4+hero.stretch*2); cam.punch+=hero.stretch*14; }
     else if(ev==='snap'){ cam.shake=Math.max(cam.shake,1); }
@@ -216,16 +220,21 @@ function frame(dt,render=true){
     else if(ev==='carland'){ cam.shake=Math.max(cam.shake,.3); } }
   if(hero.webFly&&hero.mode!=='swing'){ const W=hero.webFly; if(!web.ropeState.on) web.ropeAttach(hero.hand,W.tip,1); web.ropeState.shoot=1; web.ropeState.len=Math.max(1,hero.hand.distanceTo(W.tip)); web.ropeState.anchor.copy(W.tip); }
   else if(hero.mode==='swing'||hero.mode==='zip'){ if(!web.ropeState.on) web.ropeAttach(hero.hand,hero.anchor,hero.L-.6); web.ropeState.len=Math.max(3,hero.L-.6); web.ropeState.anchor.copy(hero.anchor); }
-  else if(web.ropeState.on) web.ropeRelease();
+  else if(web.ropeState.on&&!(grab&&grab.active)) web.ropeRelease();
+  grab.input.held=I.swing; grab.input.aimD.copy(hero.aimD);
   npcs.update(dt,hero.pos,camera.position);
+  for(const e of grab.ev){ if(e.e==='bind'){ cam.shake=Math.max(cam.shake,.35); toast(e.kind==='veh'?`${VNAME[e.type]||'차'} 묶음 (${(e.m/1000).toFixed(1)} t) — 마우스로 휘두르기 · 우클릭/F 패대기 · 떼면 던지기`:'사람 묶음 — 마우스로 휘두르기 · 우클릭/F 패대기 · 떼면 던지기'); }
+    else if(e.e==='impact'){ cam.shake=Math.max(cam.shake,Math.min(1,e.v/(e.kind==='veh'?14:20))); if(e.kind==='veh') cam.punch+=Math.min(4,e.v*.3); }
+    else if(e.e==='release'&&e.why==='snap') toast('너무 무거워서 웹이 끊어졌어요'); }
+  if(grab.active){ const B=grab.bindPoint(); if(!web.ropeState.on) web.ropeAttach(hero.hand,B,1); web.ropeState.shoot=1; web.ropeState.anchor.copy(B); web.ropeState.len=Math.max(1,hero.hand.distanceTo(B)*.985); }
   if(!window.APP.freeCam) updateCamera(dt);
-  if(shootReq){ shootReq=false; doShoot(); }
+  if(shootReq){ shootReq=false; if(grab&&grab.active) grab.slam(); else doShoot(); }
   web.update(dt,hero.hand,camera.position);
   sky.update(hero.pos);
   if(toastT>0){toastT-=dt; if(toastT<=0) toastEl.style.opacity=0;}
-  if((crossK=(crossK+1)%3)===0){ const ok=!!hero.crossHit(); if(ok!==crossOn){ crossOn=ok; document.getElementById('cross').classList.toggle('lock',ok); } } // t37: red = the crosshair is on a building the web can reach (180 m)
+  if((crossK=(crossK+1)%3)===0){ const ch=hero.crossHit(); const ok=ch?(ch.grab?2:1):0; if(ok!==crossOn){ crossOn=ok; const ce=document.getElementById('cross'); ce.classList.toggle('lock',ok>0); ce.classList.toggle('grab',ok===2); } } // t37: red = the crosshair is on a building the web can reach (180 m)
   const kmh=Math.round(hero.speed*3.6); document.getElementById('speed').textContent=`${kmh} km/h`;
-  document.getElementById('smode').innerHTML=`${hero.mode==='swing'?'<b>웹스윙</b>':hero.mode==='zip'?'<b>웹집</b>':hero.mode==='climb'?'<b>벽 오르기</b> <small>(WASD 이동 · Space 떨어지기)</small>':hero.mode==='air'?'공중':hero.onCar?'<b>차 위</b>':'지상'} · ${cam.mode==='fp'?'1인칭':'3인칭'} · ${LITE?'라이트(모바일)':ULTRA?'울트라':'고화질'}`;
+  document.getElementById('smode').innerHTML=`${grab&&grab.active?'<b>웹 잡기</b> <small>(마우스 휘두르기 · 우클릭/F 패대기 · 떼면 던지기)</small>':hero.mode==='swing'?'<b>웹스윙</b>':hero.mode==='zip'?'<b>웹집</b>':hero.mode==='climb'?'<b>벽 오르기</b> <small>(WASD 이동 · Space 떨어지기)</small>':hero.mode==='air'?'공중':hero.onCar?'<b>차 위</b>':'지상'} · ${cam.mode==='fp'?'1인칭':'3인칭'} · ${LITE?'라이트(모바일)':ULTRA?'울트라':'고화질'}`;
   const f=post.fin.uniforms; f.uExposure.value=sky.state.exposure*(Q.has('exp')?+Q.get('exp'):1); f.uTime.value=simTime; f.uSpeed.value=clamp((hero.speed-16)/26,0,1)*(cam.mode==='fp'?1:.8);
   if(render){ if(wet) wet.render(); post.updateShafts(camera,sky.state.sunDir,sky.state.sunCol); post.composer.render(dt); }
 }
@@ -233,7 +242,7 @@ function loop(t){ const dt=(t-last)/1000; last=t; frame(dt); requestAnimationFra
 addEventListener('resize',()=>{ renderer.setSize(innerWidth,innerHeight); camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); const s=renderer.getDrawingBufferSize(new THREE.Vector2()); if(post) post.setSize(innerWidth,innerHeight); if(wet) wet.setSize(innerWidth,innerHeight); if(post) post.composer.setPixelRatio(P.dpr); if(sky.csm) sky.csm.updateFrustums(); });
 // ---------- test hooks ----------
 window.APP={THREE,scene,renderer,camera,cam,P,LITE,ready:false,
-  get hero(){return hero}, get npcs(){return npcs}, get city(){return city}, get G(){return G}, get web(){return web}, get sky(){return sky},
+  get hero(){return hero}, get npcs(){return npcs}, get grabber(){return grab}, get city(){return city}, get G(){return G}, get web(){return web}, get sky(){return sky},
   step(dt=1/60,n=1,render=true){for(let i=0;i<n;i++)frame(dt,render||i===n-1);}, sim(dt=1/60,n=1){for(let i=0;i<n;i++)frame(dt,false);}, grab(){return renderer.domElement.toDataURL('image/jpeg',.92);},
   setTime, toggleCam, doShoot, get wet(){return wet}, get post(){return post}, FOGU, input:I, keys, resetHero, get lastHit(){return lastHit}};
 init().catch(e=>{console.error(e); lmsg.textContent='오류: '+e.message;});

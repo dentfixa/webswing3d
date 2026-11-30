@@ -131,7 +131,7 @@ mat4 boneM(float row,float b){ int x=int(b)*3, y=int(row); return transpose(mat4
   const AGP=[]; let agn=0; const ag=()=>{ let e=AGP[agn]; if(!e){ e={}; AGP[agn]=e; } agn++; return e; };
   function separate(dt){ agn=0;
     for(const a of crowd){ if(!a.alive) continue; const e=ag(); e.o=a; e.p=a.pos; e.sp=a.sp||0; e.mov=e.sp>0; e.hx=Math.sin(a.yaw); e.hz=Math.cos(a.yaw); e.fixed=false; e.skin=false; }
-    for(const p of peds){ if(p.state==='reserve'||!p.root.visible) continue; const w=p.state==='walk'||p.state==='flee'; const e=ag(); e.o=p; e.p=p.root.position; e.sp=p.sp||0; e.mov=w&&e.sp>0; e.hx=Math.sin(p.yaw); e.hz=Math.cos(p.yaw); e.fixed=!w; e.skin=true; }
+    for(const p of peds){ if(p.state==='reserve'||!p.root.visible) continue; if(p.gb&&p.gb.c.y>1.6) continue; const w=p.state==='walk'||p.state==='flee'; const e=ag(); e.o=p; e.p=p.root.position; e.sp=p.sp||0; e.mov=w&&e.sp>0; e.hx=Math.sin(p.yaw); e.hz=Math.cos(p.yaw); e.fixed=!w; e.skin=true; }
     AG.length=0; for(let i=0;i<agn;i++) AG.push(AGP[i]);
     const grid=()=>{ for(const L of PG.values()) L.length=0; for(let i=0;i<AG.length;i++){ const q=AG[i].p; const k=pkey(Math.floor(q.x/PCELL),Math.floor(q.z/PCELL)); let L=PG.get(k); if(!L){L=[];PG.set(k,L);} L.push(i); } };
     const near=(q,r,cb)=>{ const c0=Math.floor((q.x-r)/PCELL),c1=Math.floor((q.x+r)/PCELL),d0=Math.floor((q.z-r)/PCELL),d1=Math.floor((q.z+r)/PCELL);
@@ -186,9 +186,9 @@ mat4 boneM(float row,float b){ int x=int(b)*3, y=int(row); return transpose(mat4
       const T={}; const B=p.bones;
       if(p.state==='walk'||p.state==='flee'){
         let sp=p.state==='flee'?3.6:(p.stand?0:p.speed); if(p.state==='flee'){ p.fleeT-=dt; if(p.fleeT<=0) p.state='walk'; }
-        sp*=(p.slow??1); p.sp=sp;
-        if(sp>0){ p.s+=p.dir*sp*dt; const [x,z]=pedPos(p,p.s); const [x2,z2]=pedPos(p,p.s+p.dir*.5); p.root.position.set(x+(p.ox||0),.15,z+(p.oz||0)); p.yaw=lerpAng(p.yaw,Math.atan2(x2-x,z2-z),damp(8,dt)); }
-        else if(p.rect){ const [x,z]=pedPos(p,p.s); p.root.position.set(x+(p.ox||0),.15,z+(p.oz||0)); } // t36: standing peds were never placed (stacked at the origin)
+        sp*=(p.slow??1); p.sp=sp; if(p.rx||p.rz){ const L=Math.hypot(p.rx,p.rz), d=Math.min(L,1.4*dt); if(L<.01){p.rx=p.rz=0;} else {p.rx-=p.rx/L*d; p.rz-=p.rz/L*d;} }
+        if(sp>0){ p.s+=p.dir*sp*dt; const [x,z]=pedPos(p,p.s); const [x2,z2]=pedPos(p,p.s+p.dir*.5); p.root.position.set(x+(p.ox||0)+(p.rx||0),.15,z+(p.oz||0)+(p.rz||0)); p.yaw=lerpAng(p.yaw,Math.atan2(x2-x,z2-z),damp(8,dt)); }
+        else if(p.rect){ const [x,z]=pedPos(p,p.s); p.root.position.set(x+(p.ox||0)+(p.rx||0),.15,z+(p.oz||0)+(p.rz||0)); } // t36: standing peds were never placed (stacked at the origin)
         p.root.quaternion.setFromAxisAngle(UPV,p.yaw);
         const cl=p.state==='flee'?'Jog_Fwd_Loop':sp>0?p.look.walk:p.look.idle; T[cl]=1;
         if(sp>0){ p.phase=(p.phase+dt*sp/((STRIDE[cl]||1.45)*p.scale))%1; p.acts[cl].time=p.phase*p.acts[cl].getClip().duration; p.acts[cl].timeScale=0; }
@@ -224,7 +224,7 @@ mat4 boneM(float row,float b){ int x=int(b)*3, y=int(row); return transpose(mat4
   }
   const topple=(p,dt,dir)=>{ // inverted pendulum about the feet, dir=+1 forward (face down) / -1 backward
     if(p.theta<1.52){ p.omega+=1.5*9.81/1.7*Math.sin(Math.max(p.theta,.1))*dt; p.theta=Math.min(1.52,p.theta+p.omega*dt); if(p.theta>=1.52){ p.omega=0; return true; } } return p.theta>=1.52; };
-  function react(p,dt,T){ const r=p.react; r.t+=dt; const t=r.t; const pos=p.root.position;
+  function react(p,dt,T){ const r=p.react; if(r.type==='grab'){ T[r.pose==='getup'?'Crouch_Idle_Loop':'Idle_Loop']=1; return; } /* t40: position/orientation driven by grab.js */ r.t+=dt; const t=r.t; const pos=p.root.position;
     const slide=(k)=>{ pos.addScaledVector(p.vel,dt); p.vel.multiplyScalar(Math.exp(-k*dt)); };
     const setRot=(pitch)=>{ p.root.quaternion.setFromAxisAngle(UPV,p.yaw); if(pitch) p.root.rotateX(pitch); };
     if(r.type==='head'){ slide(2.2); T[t<.55?'Hit_Head':(t<3.2?'Idle_Loop':'Crouch_Idle_Loop')]=1; setRot(0); pos.y=.15; }
@@ -262,7 +262,11 @@ mat4 boneM(float row,float b){ int x=int(b)*3, y=int(row); return transpose(mat4
     if(r.type==='arm'){ const a=arm(r.side); const hipW=wpos(B.pelvis,new THREE.Vector3()).add(Lv(r.side*.2,-.02,.02)); ik2(a[0],a[1],a[2],hipW,Lv(0,0,-1),1);
       const o=arm(-r.side); const s0=wpos(o[0],new THREE.Vector3()); const k=clamp(Math.abs(p.spin)/8,0,1); ik2(o[0],o[1],o[2],s0.add(Lv(-r.side*(.35+.2*k),.15+.3*k+.1*Math.sin(t*7),.25)),Lv(0,-1,-.3),1);
       rotAxis(B.spine_02,Lv(0,1,0),.3*Math.sin(t*6)*(1-k)); rotAxis(B.spine_01,X,.15*k); }
-    if(r.type==='trip'||r.type==='back'||(r.type==='hop'&&r.fallT)){ const k=clamp(p.theta/1.2,0,1); // brace: arms reach toward the ground ahead, legs bound together
+    if(r.type==='grab'&&r.pose!=='down'){ const k=r.pose==='stand'?.6:r.pose==='getup'?.4:1; // t40: bound by the web - arms flail / claw at the line, legs kick
+      for(const sd of [1,-1]){ const a=arm(sd); const s0=wpos(a[0],new THREE.Vector3()); const ph=t*(r.pose==='fly'?13:8)+sd*1.9; ik2(a[0],a[1],a[2],s0.add(Lv(sd*(.42+.12*Math.sin(ph)),.18+.3*Math.sin(ph*.7),.18+.22*Math.cos(ph))),Lv(0,-1,-.3),k);
+        const l=leg(sd); const h0=wpos(l[0],new THREE.Vector3()); ik2(l[0],l[1],l[2],h0.add(Lv(sd*.08,-.72+.12*Math.sin(ph*1.3),.12+.2*Math.sin(ph+sd))),Lv(0,0,1),k*(r.pose==='fly'?1:.5)); }
+      rotAxis(B.neck_01,X,.25*Math.sin(t*5)*k); }
+    if(r.type==='trip'||r.type==='back'||(r.type==='hop'&&r.fallT)||(r.type==='grab'&&r.pose==='down')){ const k=clamp(p.theta/1.2,0,1); // brace: arms reach toward the ground ahead, legs bound together
       for(const sd of [1,-1]){ const a=arm(sd); const s0=wpos(a[0],new THREE.Vector3()); ik2(a[0],a[1],a[2],s0.add(Lv(sd*.25,-.15+.2*Math.sin(t*6+sd)*(r.fallen?1:0),.5)),Lv(sd*.5,.5,-1),k);
         const l=leg(sd); const h0=wpos(l[0],new THREE.Vector3()); ik2(l[0],l[1],l[2],h0.add(Lv(-sd*.05,-.86,-.05+.12*Math.sin(t*9+sd)*(r.fallen?1:0))),Lv(0,0,1),1); }
       rotAxis(B.neck_01,X,-.6*k); }

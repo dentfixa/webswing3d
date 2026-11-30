@@ -172,7 +172,13 @@ export class Hero{
   // first building box hit within 180 m is the anchor. Nothing hit -> a clear miss (no attach), never a substitute point.
   crossHit(){ if(!this.aimD||this.aimD.lengthSq()<.5) return null; const o=this.aimO, d=this.aimD;
     const s0=Math.max(0,(this.pos.x-o.x)*d.x+(this.pos.y+.6-o.y)*d.y+(this.pos.z-o.z)*d.z); const st=o.clone().addScaledVector(d,s0);
-    const h=this.city.raycast(st,d,180); if(!h) { this.missPt=st.clone().addScaledVector(d,60); return null; }
+    const h=this.city.raycast(st,d,180);
+    // t40: people and vehicles count too - whatever the crosshair ray meets first (building / person / car); a person or car is a GRAB
+    const n=this.npcPick?this.npcPick(st,d,h?h.t:180):null;
+    if(n&&(!h||n.t<h.t)&&n.point.distanceTo(this.pos)>1.6){ const r=new THREE.Vector3(Math.cos(this.yaw),0,-Math.sin(this.yaw)); const side=(n.point.x-this.pos.x)*r.x+(n.point.z-this.pos.z)*r.z>0?-1:1;
+      const base=n.npc.kind==='crowd'?n.npc.pos.y:n.npc.kind==='ped'?n.npc.root.position.y:0;
+      this.aimHit=n.point.clone(); return {grab:true,npc:n.npc,local:n.local?n.local.clone():null,ly:n.point.y-base,point:n.point.clone(),normal:d.clone().negate(),t:n.t+s0,side}; }
+    if(!h) { this.missPt=st.clone().addScaledVector(d,60); return null; }
     if(h.point.distanceTo(this.pos)<2.5){ this.missPt=h.point.clone(); return null; }
     const r=new THREE.Vector3(Math.cos(this.yaw),0,-Math.sin(this.yaw)); const side=(h.point.x-this.pos.x)*r.x+(h.point.z-this.pos.z)*r.z>0?-1:1;
     this.aimHit=h.point.clone(); return {point:h.point.clone(),normal:h.normal.clone(),box:h.box,t:h.t+s0,side}; }
@@ -256,8 +262,14 @@ export class Hero{
       else { const A=h.point.clone().addScaledVector(h.normal,.05); const h0=(this.hand.lengthSq()>0?this.hand:this.pos).clone(); const R=A.clone().sub(h0), V=this.vel.clone(), S=this.P.webSpeed||220;
         const a=V.lengthSq()-S*S, b=-2*R.dot(V), c=R.lengthSq(); const disc=Math.max(0,b*b-4*a*c); let t=(-b-Math.sqrt(disc))/(2*a); if(!(t>0)) t=(-b+Math.sqrt(disc))/(2*a); if(!(t>0)) t=R.length()/S;
         const u=R.clone().addScaledVector(V,-t).multiplyScalar(1/(S*t)); const vt=u.clone().multiplyScalar(S).add(V);
-        this.webFly={h,aim:aim.clone(),tip:h0.clone(),v:vt,u,t:0,T:t,S,vh0:V.clone()}; this.shootAt(u); this.events.push('webshoot'); } }
-    if(this.webFly){ const W=this.webFly; if(!I.swing||this.mode==='swing'){ this.webFly=null; }
+        this.webFly={h,aim:aim.clone(),tip:h0.clone(),v:vt,u,t:0,T:t,S,vh0:V.clone(),grab:!!h.grab}; this.shootAt(u); this.events.push('webshoot'); } }
+    if(this.webFly&&this.webFly.grab){ const W=this.webFly; // t40: grab web - same launch (220 m/s + hero velocity), then homes on the moving body point
+      const P=I.swing&&this.npcPoint?this.npcPoint(W.h):null;
+      if(!P){ this.webFly=null; if(I.swing){ this.missPt=W.tip.clone(); this.events.push('grabmiss'); this.swingLock=true; } }
+      else { W.t+=dt; this.shootT=Math.max(this.shootT||0,.2); const sp=W.v.length(), dd=P.clone().sub(W.tip), L=dd.length();
+        if(L<=sp*dt||W.t>1.5){ W.tip.copy(P); this.webFly=null; this.swingLock=true; if(W.t>1.5){ this.missPt=P; this.events.push('grabmiss'); } else { this.grabReq=W.h; this.events.push('grabland'); } }
+        else W.tip.addScaledVector(dd,sp*dt/L); } }
+    else if(this.webFly){ const W=this.webFly; if(!I.swing||this.mode==='swing'){ this.webFly=null; }
       else { W.t+=dt; W.tip.addScaledVector(W.v,dt); this.shootT=Math.max(this.shootT||0,.2);
         if(W.t>=W.T){ this.webFly=null; const ok=this.attach(W.aim,false,W.h); if(!ok) this.swingLock=true; } } }
     if(!I.swing){ this.swingLock=false; if(this.mode==='swing') this.release(false); }

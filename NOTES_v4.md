@@ -230,3 +230,73 @@ Rules: licences CC0/CC-BY only (record author/licence/url/sha256 in CREDITS.md);
   - In chase view the camera centres the hero just under the crosshair, so his body can cover the crosshair as the swing starts.
   - Aiming low gives a low anchor and a short swing.
   - Far hits (100+ m) take ~0.5 s to land.
+
+## t40–t43 — web GRAB on people and vehicles + 패대기 (slam), mass matters (2026-11-30 KST)
+- **Problem:** since t37 the crosshair only counted buildings, so a web aimed at a person or car just flew out ("웹만 나가는").
+- **Crosshair ray:** `hero.crossHit()` now also asks `npcs.pick(..., cone 0)` (skinned peds, GPU crowd, every vehicle incl. parked/bus/taxi/wrecks; cheap reject before the per-car matrix inverse).
+  - Whatever the ray meets first wins. A building is a swing exactly as t37. A person or car is a **grab**.
+  - The crosshair is red on a building, red + orange ring on a person/car (`#cross.grab`). It's a miss only when nothing is in range.
+- **Web flight:** same launch as t31/t37 (220 m/s + hero velocity, from the active hand), then it homes on the moving body point.
+  - Measured: bound after 3–5 frames at 9–14 m; bind point 0–3 px from the crosshair at 800×500.
+- **Controls:**
+  - Hold LMB / E / 스윙 on a person or car: bound, and it stays bound while held. Release = let go; the target keeps its velocity (a throw).
+  - While held, the web pulls the target toward a hold point on the crosshair line (reels in to 5 m for a person, 3.5 m + half length for a car). Look around = whip it on the line.
+  - RMB / F / 웹 while held = **slam (패대기)**: 0.4 s lift over the hero, then 0.6 s down into the ground in front.
+  - One web at a time: no building swing while something is bound. Release first.
+- **Force model (src/js/grab.js):** one web-strength limit for everything.
+  - SHIPPED (t44, grab8): tension ≤ F = **10 kN** standing; ×1.5 during a slam (15 kN). Airborne ×(1 + min(0.8, |v|/25)), never above Fmax = 22 kN. (The intermediate 6 kN version below was never published: it couldn't beat tyre friction, so cars didn't move.)
+  - Cars feel the web like a rope: tension only along the line toward the hand (slack inside reel length), plus 30% of the sideways component (whip). A standing hero can't lift a car over his head; no standing yank flips one.
+  - People are limited by arm speed (60 m/s², no extra push past 14 m/s), so they never get more than ~4–5 kN. The person slam is identical to the 6 kN grab6 run.
+  - Arm-speed limit 60 m/s² for very light bodies (slam too), and the web stops adding speed to a body already above 14 m/s (vMax). Without vMax an open-air FPS person slam reached 33.8 m/s, lift 6.4 m, ground hit 31.6 m/s; that was too brutal.
+  - So a = F/m. Masses (kg): hatch 1250, sedan 1500, taxi 1550, taxi2 1650, wagon 1600, ev 1800, police 1900, suv 2000, minivan 2100, pickup 2300, van 3000, truck 7500, bus 13000; person 75·scale³ (~70–90).
+- **Vehicles:** rigid boxes (inertia from L/W/H) with 8 corner contacts on the ground.
+  - Tyre friction is low along the car (0.35) and high sideways (0.85); body sliding is 0.55.
+  - 55% of the web torque acts at the bind point and 45% goes through the centre of mass (the line wraps the body).
+  - Collisions: buildings (push out, bounce). Other cars: mass-weighted separation + momentum exchange; a car that gets hit leaves traffic and skids. People under or in front are shoved out and knocked over.
+  - Settled → 'wreck' (an obstacle for traffic). Wrecks go back to their parking spot or into traffic after 30 s once off-screen.
+  - Nose/tail balancing is tipped over. `resolveVehicles` makes the non-physics car yield.
+- **People:** point mass + body axis.
+  - Poses: stand (tugged, leaning), drag (lying, pulled head-first), fly (dangling on the line, arms/legs flailing via IK), down (lying 2–4.5 s), getup (rises), then flee and walk back to the sidewalk loop (p.rx/p.rz decay).
+  - They collide with buildings and car boxes (push out or land on the roof) and never end up inside a car.
+  - An airborne body doesn't shove walkers below (peds.separate skip). On the ground, peds.separate keeps the 0.6 m minimum.
+- **Fix after the first version (user t43):** the first version capped force at 30 kN (48 kN slam) but limited people by arm speed.
+  - Result: a slammed taxi flew 11.8 m and somersaulted (tilt 180°) while a person moved 3.5 m. That's wrong.
+  - Now there is a single 6 kN cap for every target. Comparable yank = 0.8 s hold, then a 1 s slam, standing hero (chk/grab4.log before, chk/grab5.log after; Δv toward hero / peak speed / lift / displacement / tilt):
+
+| target | mass | BEFORE (30/48 kN) | AFTER (6/9.6 kN) |
+|---|---|---|---|
+| person | 72–83 kg | 10.9 m/s, lift 1.35 m*, 3.5 m, hits ground 8.6 m/s, down then up | open air (grab6): 11.0–12.1 m/s, peak 14.1 m/s (vMax), lift 3.3–3.8 m, 6.9–8.2 m, hits ground 15.8–15.9 m/s, down → getup |
+| taxi2 (grab6) | 1650 kg | — | 1.8–2.2 m/s, lift 0, 0.2 m, tilt 0° |
+| SUV (grab6) | 2000 kg | — | 0.6 m/s, lift 0, 0.3 m, tilt 0° |
+| taxi | 1550 kg | 14.1 m/s, lift 2.81 m, 11.8 m, tilt 180° TUMBLE | 1.5 m/s, lift 0, 1.1 m skid, tilt 0° |
+| SUV | 2000–2300 kg | 11.6 m/s, lift 1.75 m, 10.7 m, tilt 54° | 0.7 m/s, lift 0, 0.3 m, tilt 0° |
+| van | 3000 kg | 8.2 m/s, lift 0.43 m, 6.9 m | 0.3 m/s, 0.1 m |
+| box truck | 7500 kg | (moving target, not comparable) | 0 m/s, 0.0 m |
+| bus | 13000 kg | 0.3 m/s, 0.1 m | 0 m/s (rocks on suspension), 0.0 m |
+
+  - *BEFORE person lift was capped by a shop awning over that spot. grab6 (chk/grab6.log) is the open-air rerun after vMax. Pickup 2300 kg sits between SUV and van (same F, a = F/m; 6 kN/2300 kg = 2.6 m/s² < tyre friction, so it barely creeps).
+  - Stills: shots/v4/ws4_grab6_{person,taxi,suv}_* (+ _sheet), bus: ws4_grab5_bus_*. Don't use ws4_grab4_* (taxi tumble = pre-fix).
+  - Fast swing (hero leaving at 30 m/s, airborne): taxi 2.1 m/s / 2.1 m skid, no lift; the hero is slowed 30 → 15 m/s by the line.
+- **Overlap during/after slams:** car pairs >5 cm: 0 in every sample; people inside cars: 0; ped minimum centre distance 0.58–0.60 m (separation radius 0.6, same as before t40).
+
+### t44 — shipped grab tuning (F 10 kN / slam 15 kN / Fmax 22 kN, cars on a rope) (2026-11-30 KST)
+- Why: at 6 kN a 1.5 t taxi can't beat tyre friction (μg ≈ 3.4 m/s² along the car), so cars barely moved (0.1–0.3 m). 30 kN (grab4) flung a taxi 11.8 m with a somersault. 10 kN is the middle ground; a = F/m with friction makes heavy cars much harder.
+- Standing comparable yank (0.8 s hold + 1 s slam), chk/grab8a/8b/8.log:
+
+| target | mass | grab4 (30/48 kN) | grab5/6/7 (6/9.6 kN) | SHIPPED grab8 (10/15 kN) |
+|---|---|---|---|---|
+| person | 69–83 kg | 10.9 m/s, lift 1.35 m (awning) | lift 3.8 m, ground hit 15.9 m/s, down → getup | same: lift 3.79 m, peak 15.9 m/s, ground hit 15.8 m/s, down, then getup |
+| hatch | 1250 kg | — | — | 7.4 m skid, Δv 7.5, lift 0, tilt 1° |
+| taxi2 (rolling 1.6 m/s away in traffic) | 1650 kg | 14.1 m/s, 11.8 m, tilt 180° TUMBLE | 0.2 m | 1.7–1.8 m (stopped, then pulled back), Δv 4.0, lift 0.06 m, tilt 2° |
+| taxi | 1550 kg | — | 1.1 m | 5.0 m at 13/18 kN test; not re-run standing at 10 kN |
+| SUV | 2000 kg | 10.7 m, tilt 54° (2300 kg) | 0.3 m | 3.3–3.4 m, Δv 3.3, lift 0 |
+| pickup | 2300 kg | — | 0.2 m | 2.2 m, lift 0 |
+| van | 3000 kg | 6.9 m | 0.1 m | 0.8 m |
+| box truck | 7500 kg | — | 0 | 0.1 m |
+| bus | 13000 kg | 0.1 m | 0 | 0.1–0.3 m (the 0.3 m bus was already rolling; web adds ~0) |
+
+- Air yank (hero leaving at 30 m/s): taxi 1550 kg 8.2 m skid, Δv 8.4, no lift, no tumble; SUV 4.7 m; bus 0.1 m. Hero slowed 30 → 13–14 m/s.
+- Overlap: car pairs >5 cm 0, people inside cars 0, ped minimum centre distance 0.59–0.72 m in every sample.
+- Smoke (chk/grab8_cross.log, grab8_climb.log): building crosshair swing anchor 0.05 m from the crosshair hit, 4–16 px on screen (same as t37/t40). Climb g_fit 9.766, mantle to roof 20.5.
+- Stills: shots/v4/ws4_grab8_person_{0aim,1hold_side,2lift_side,3slam_side,4down_side}, ws4_grab8_taxi_{0aim,1hold_side,2yank_side,4after_side}, ws4_grab8_suv_*, ws4_grab8_bus_*, smoke ws4_grab8smoke_*.
+- Caveat: the standing taxi still/measure was a taxi2 already driving away, so it moved only ~2 m (less than the parked SUV). A parked light car skids 5–7 m.

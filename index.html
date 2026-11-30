@@ -19,6 +19,7 @@ canvas{display:block;touch-action:none}
 #cross:before,#cross:after{content:"";position:absolute;background:#fff;box-shadow:0 0 3px rgba(0,0,0,.8)}
 #cross:before{left:12px;top:2px;width:2px;height:22px}#cross:after{top:12px;left:2px;height:2px;width:22px}
 #cross.lock{filter:drop-shadow(0 0 4px #ff3b4e)}#cross.lock:before,#cross.lock:after{background:#ff5b6b}
+#cross.grab{border:2px solid #ffb02e;border-radius:50%;box-sizing:border-box;filter:drop-shadow(0 0 4px #ffb02e)}#cross.grab:before,#cross.grab:after{background:#ffc04d}
 #toast{position:fixed;left:50%;top:18%;transform:translateX(-50%);color:#fff;font-size:16px;font-weight:700;padding:8px 16px;border-radius:999px;background:rgba(20,30,70,.6);border:1px solid rgba(255,166,43,.7);opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap;text-shadow:0 1px 3px rgba(0,0,0,.5)}
 #help{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,560px);color:#eef;background:rgba(10,12,20,.82);border:1px solid rgba(255,255,255,.18);border-radius:16px;padding:16px 20px;font-size:13.5px;line-height:1.6;z-index:5;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 #help h2{margin:0 0 6px;font-size:17px}#help h2 span{color:#ffa62b}
@@ -60,7 +61,8 @@ body.capture #help,body.capture #toast{display:none}
 <tr><td>마우스</td><td>시점 회전 (화면 클릭 → 마우스 잠금, Esc 해제)</td></tr>
 <tr><td>Space</td><td>점프 · 스윙 중엔 고무줄 반동으로 튕겨 나가며 공중제비</td></tr>
 <tr><td>왼쪽 클릭 / E 누르고 있기</td><td>웹스윙 — 탄력 있는 고무줄 웹. 계속 누른 채 Space를 치면 반대 손으로 다음 웹 연속 스윙</td></tr>
-<tr><td>오른쪽 클릭 / F</td><td>조준점의 사람·차에 웹 발사</td></tr>
+<tr><td>사람·차에 조준 + 왼쪽 클릭 / E 누르고 있기</td><td>웹으로 묶어서 계속 붙잡기 (조준점이 주황 원). 마우스로 휘두르면 웹이 끌고 다님 · 오른쪽 클릭 / F = 패대기 · 떼면 던지기. 무거울수록 덜 움직임: 사람은 들어서 패대기, 택시·소형차는 몇 m 끌려오며 미끄러짐, SUV·픽업은 덜, 밴은 조금, 트럭·버스는 꿈쩍 안 함</td></tr>
+<tr><td>오른쪽 클릭 / F</td><td>(잡고 있지 않을 때) 조준점의 사람·차에 웹 발사</td></tr>
 <tr><td>스윙 중 W / S</td><td>웹을 당겨 짧게(가속) / 풀어서 길게</td></tr>
 <tr><td>Q</td><td>웹집 — 조준한 건물 옥상 모서리로 당겨 올라가 런치 부스트 (옥상이 너무 높으면 불가 — 벽에 붙지 않음)</td></tr>
 <tr><td>차 위</td><td>차 지붕·보닛에 착지하면 같이 타고 이동 (점프하면 차 속도 그대로)</td></tr>
@@ -69,7 +71,7 @@ body.capture #help,body.capture #toast{display:none}
 <tbody class="m">
 <tr><td>왼쪽 조이스틱</td><td>이동 (끝까지 밀면 달리기)</td></tr>
 <tr><td>화면 드래그</td><td>시점 회전</td></tr>
-<tr><td>스윙 (누르고 있기)</td><td>웹스윙, 떼면 놓기</td></tr>
+<tr><td>스윙 (누르고 있기)</td><td>웹스윙, 떼면 놓기 · 사람/차에 조준하면 묶어서 붙잡기 (웹 버튼 = 패대기)</td></tr>
 <tr><td>웹</td><td>화면 가운데 근처의 사람·차에 웹 발사</td></tr>
 <tr><td>점프</td><td>점프 · 스윙 중엔 반동 도약 (스윙 누른 채면 연속 스윙)</td></tr>
 <tr><td>웹집</td><td>화면 가운데 건물 옥상 끝으로 당겨 올라가 도약 (옥상이 너무 높으면 불가)</td></tr>
