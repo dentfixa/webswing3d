@@ -1,0 +1,18 @@
+ready True 1.4 s {"buildMs":889,"bridges":19,"cranes":6,"billboards":26,"flags":70,"el":1,"frames":80000,"fins":1615,"boxes":7732,"verts":1406880,"waterTowers":1293,"trees":2254,"lamps":1400,"peds":40,"crowd":520,"pedPool":30,"vehicles":476,"lite":false,"quality":"high","gpu":"ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"}
+-> g=9.81 drag=0.0018
+-> climbing wall-dist(m): Lhand 0.05 Rhand -0.01 Lfoot -0.03 Rfoot 0.03 | pelvis 0.30 | moving(*): lh* rh lf rf* | y=11.64 mode=climb fwd.n=1.00
+-> side wall-dist(m): Lhand 0.04 Rhand -0.01 Lfoot -0.03 Rfoot 0.02 | pelvis 0.30 | moving(*): lh* rh lf rf* | y=11.66 mode=climb fwd.n=1.00
+/workspace/webswing3d/shots/v4/ws4_climb6_side.jpg 22.8 s
+-> step wall-dist(m): Lhand -0.01 Rhand 0.04 Lfoot 0.02 Rfoot -0.03 | pelvis 0.30 | moving(*): lh rh* lf* rf | y=11.88 mode=climb fwd.n=1.00
+-> back wall-dist(m): Lhand -0.01 Rhand 0.04 Lfoot 0.03 Rfoot -0.03 | pelvis 0.30 | moving(*): lh rh* lf* rf | y=11.89 mode=climb fwd.n=1.00
+/workspace/webswing3d/shots/v4/ws4_climb6_back.jpg 17.4 s
+-> step wall-dist(m): Lhand -0.01 Rhand -0.01 Lfoot -0.03 Rfoot -0.03 | pelvis 0.30 | moving(*): lh rh lf rf | y=12.08 mode=climb fwd.n=1.00
+-> 3/4 wall-dist(m): Lhand -0.01 Rhand -0.01 Lfoot -0.03 Rfoot -0.03 | pelvis 0.30 | moving(*): lh* rh lf rf* | y=12.09 mode=climb fwd.n=1.00
+/workspace/webswing3d/shots/v4/ws4_climb6_34.jpg 18.3 s
+-> 2 s of climbing: planted-limb max wall distance (m) {"lh":0.014,"rh":0.014,"lf":0.027,"rf":0.027} ; planted fraction 0.53 ; y=14.09
+-> PAUSE (Shift held, no move) wall-dist(m): Lhand -0.01 Rhand -0.01 Lfoot -0.03 Rfoot -0.03 | pelvis 0.30 | moving(*): lh rh lf rf | y=14.09 mode=climb fwd.n=1.00
+-> pause 3/4 wall-dist(m): Lhand -0.01 Rhand -0.01 Lfoot -0.03 Rfoot -0.03 | pelvis 0.30 | moving(*): lh rh lf rf | y=14.09 mode=climb fwd.n=1.00
+/workspace/webswing3d/shots/v4/ws4_climb6_pause34.jpg 16.7 s
+-> pause side wall-dist(m): Lhand -0.01 Rhand -0.01 Lfoot -0.03 Rfoot -0.03 | pelvis 0.30 | moving(*): lh rh lf rf | y=14.09 mode=climb fwd.n=1.00
+/workspace/webswing3d/shots/v4/ws4_climb6_pauseside.jpg 16.7 s
+

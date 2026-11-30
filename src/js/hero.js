@@ -1,7 +1,7 @@
 // "웹러너 (WEB RUNNER)" — original suit hero: CC0 Quaternius rigged body + UAL mocap-style clips, procedural suit shader,
 // tension-driven swing IK layered on top of the clip blend tree, elastic web physics, web-zip to roof edges, car riding (v4b: no wall-run).
 import * as THREE from 'three';
-import { makeChar, partAttr, ik2, rotAxis, wpos } from './rig.js';
+import { makeChar, partAttr, ik2, rotAxis, wpos, aimBone } from './rig.js';
 import { addPatch, GLSL_COMMON, clamp, damp } from './util.js';
 
 export function makeSuitMaterial(R,P,A){
@@ -84,11 +84,13 @@ material.sheenColor*=fSheen;
 }
 
 const UP=new THREE.Vector3(0,1,0);
+const CLIMB_D=.30; // pelvis distance from the facade while climbing (hips close to the wall)
 export class Hero{
   constructor(scene,R,P,city,A){
     this.P=P; this.city=city; this.A=A; this.nearVeh=[]; this.vehSrc=null; this.ride=null; this.rideVel=new THREE.Vector3(); this.lastRideVel=new THREE.Vector3(); this.supVeh=null; this.groundVeh=null;
     this.mat=makeSuitMaterial(R,P,A);
     const ch=makeChar(A,'male',{body:this.mat}); this.ch=ch; partAttr(ch.body.geometry,ch.skeleton); this.B=ch.bones;
+    this.fingerBind=[]; for(const f of ['thumb','index','middle','ring','pinky']) for(const j of ['01','02','03']) for(const sd of ['l','r']){ const b=this.B[f+'_'+j+'_'+sd]; if(b) this.fingerBind.push([b,b.quaternion.clone()]); } // bind = open hand
     ch.root.updateMatrixWorld(true); const pv=wpos(this.B.pelvis,new THREE.Vector3());
     this.H0=pv.y; ch.root.position.y=-this.H0;
     this.root=new THREE.Object3D(); this.root.add(ch.root); scene.add(this.root); this.mesh=ch.body;
@@ -135,13 +137,13 @@ export class Hero{
   climbOK(w){ const b=this.city.boxes[w.k]; return b && w.n.y===0 && b[4]-(this.pos.y-this.H0)>1.4; }
   climbPlane(){ const b=this.city.boxes[this.climbBox], n=this.climbN; return n.x>0?b[3]:n.x<0?b[0]:n.z>0?b[5]:b[2]; }
   toWall(q){ const n=this.climbN, pl=this.climbPlane(); if(n.x!==0) q.x=pl; else q.z=pl; return q; }
-  enterClimb(w){ this.mode='climb'; this.climbN=w.n.clone(); this.climbBox=w.k; this.vel.set(0,0,0); this.yaw=Math.atan2(-w.n.x,-w.n.z); this.climbPh=0; this.events.push('climb'); }
+  enterClimb(w){ this.mode='climb'; this.climbN=w.n.clone(); this.climbBox=w.k; this.vel.set(0,0,0); this.yaw=Math.atan2(-w.n.x,-w.n.z); this.climbPh=0; this.holds=null; this.events.push('climb'); }
   stepClimb(h,I,mv,mvl){ const p=this.pos, v=this.vel, n=this.climbN, b=this.city.boxes[this.climbBox]; if(!b){ this.mode='air'; this.airT=0; return; }
-    if(I.jump){ v.set(n.x*7,6.5,n.z*7); this.mode='air'; this.airT=0; this.events.push('jump'); I.jump=false; return; }
-    if(!I.sprint || (mvl>.3 && mv.dot(n)>.35)){ v.set(n.x*2.2,0,n.z*2.2); this.mode='air'; this.airT=0; return; }
-    const up= mvl>.2 ? 1.7 : 0; const t=new THREE.Vector3(-n.z,0,n.x); const lat=mvl>.2? mv.dot(t)*1.1 : 0;
+    if(I.jump){ v.set(n.x*7,6.5,n.z*7); this.mode='air'; this.airT=0; this.climbCD=.35; this.events.push('jump'); I.jump=false; return; }
+    if(!I.sprint || (mvl>.3 && mv.dot(n)>.35)){ v.set(n.x*2.2,0,n.z*2.2); this.mode='air'; this.airT=0; this.climbCD=.35; return; }
+    const up= mvl>.2 ? 1.0 : 0; /* ladder pace: each diagonal pair re-grips every ~.35 s */ const t=new THREE.Vector3(-n.z,0,n.x); const lat=mvl>.2? mv.dot(t)*1.1 : 0;
     v.set(t.x*lat,up,t.z*lat); p.addScaledVector(v,h); this.climbPh+=(Math.abs(up)+Math.abs(lat))*h/.55;
-    const pl=this.climbPlane(); if(n.x!==0) p.x=pl+n.x*.42; else p.z=pl+n.z*.42; this.yaw=Math.atan2(-n.x,-n.z);
+    const pl=this.climbPlane(); if(n.x!==0) p.x=pl+n.x*CLIMB_D; else p.z=pl+n.z*CLIMB_D; this.yaw=Math.atan2(-n.x,-n.z);
     // keep within the facade's width; mantle over the roof edge
     if(n.x!==0) p.z=clamp(p.z,b[2]+.3,b[5]-.3); else p.x=clamp(p.x,b[0]+.3,b[3]-.3);
     if(p.y-this.H0>b[4]-.55){ p.y=b[4]+this.H0; p.addScaledVector(n,-.75); v.set(0,0,0); this.mode='ground'; this.onLand(); this.trigger('climb'); this.events.push('mantle'); } }
@@ -289,7 +291,7 @@ export class Hero{
       this.onRoof=false; const w=this.collide(); if(this.nearVeh.length){ const vh=this.collideVehicles(); if(vh&&this.mode!=='ground') this.events.push('vehbump'); }
       if(this.onRoof && (this.mode==='air'||this.mode==='zip')){ this.mode='ground'; this.onLand(); this.events.push('land'); }
       // hitting a facade bounces/slides off (collide() reflects the velocity); it never sticks
-      if(w && (this.mode==='ground'||this.mode==='air') && I.sprint && mvl>.3 && mv.dot(w.n)<-.5 && this.climbOK(w)) this.enterClimb(w);
+      if(w && (this.mode==='ground'||this.mode==='air') && I.sprint && mvl>.3 && mv.dot(w.n)<-.5 && !(this.climbCD>0) && this.climbOK(w)) this.enterClimb(w); // no instant re-grab right after a push-off/let-go
       else if(w && (this.mode==='air'||this.mode==='swing') && this.preVn<-6) { this.events.push('wallhit'); this.impactT=.2; }
       if(w && this.mode==='swing' && this.vel.length()<3 && this.pos.y<this.anchor.y-2){} 
     }
@@ -309,7 +311,7 @@ export class Hero{
       if(!this.ride||this.ride.v!==v){ if(this.mode==='ground') this.events.push('carland'); }
       this.ride={v,lx:dx*c-dz*sn,lz:dx*sn+dz*c,yaw:y}; this.lastRideVel.copy(this.rideVel); } else if(this.mode==='ground'){ this.ride=null; this.lastRideVel.set(0,0,0); }
     this.onCar=!!(this.ride&&this.mode==='ground');
-    this.impactT=Math.max(0,this.impactT-dt); this.wallT+=dt;
+    this.impactT=Math.max(0,this.impactT-dt); this.wallT+=dt; this.climbCD=Math.max(0,(this.climbCD||0)-dt);
     this.flipT+=dt; this.attachKick=Math.max(0,this.attachKick-dt*3);
     this.landT=Math.max(0,this.landT-dt); this.airT+=dt; this.shootT=Math.max(0,this.shootT-dt);
     this.speed=this.vel.length();
@@ -320,7 +322,7 @@ export class Hero{
     const v=this.vel; const hs=Math.hypot(v.x,v.z); const B=this.B;
     // facing
     if(this.mode==='ground'){ if(hs>.5){ const ty=Math.atan2(v.x,v.z); this.yaw=lerpAng(this.yaw,ty,damp(12,dt)); } }
-    else if(hs>1) this.yaw=lerpAng(this.yaw,Math.atan2(v.x,v.z),damp(5,dt));
+    else if(hs>1 && this.mode!=='climb') this.yaw=lerpAng(this.yaw,Math.atan2(v.x,v.z),damp(5,dt));
     if(this.fp && this.mode!=='swing' && this.fpYaw!==undefined) this.yaw=this.fpYaw;
     const target=new THREE.Quaternion();
     if(this.mode==='swing'||this.mode==='zip'){
@@ -329,7 +331,7 @@ export class Hero{
       let f=v.clone(); f.addScaledVector(upB,-f.dot(upB)); if(f.lengthSq()<1e-4) f.set(Math.sin(this.yaw),0,Math.cos(this.yaw)); f.normalize();
       const x=new THREE.Vector3().crossVectors(upB,f).normalize(); target.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,upB,f));
     } else {
-      const lean= this.mode==='ground'? clamp(hs/13,0,1)*.16 : clamp(-v.y/30,-.3,.5);
+      const lean= this.mode==='ground'? clamp(hs/13,0,1)*.16 : this.mode==='climb'? 0 : clamp(-v.y/30,-.3,.5); // climb: body stays vertical (world up), chest to the wall
       target.setFromEuler(new THREE.Euler(lean,this.yaw,0,'YXZ'));
     }
     this.qRoot.slerp(target,damp(this.mode==='swing'?7:12,dt));
@@ -401,19 +403,56 @@ export class Hero{
     if(this.mode==='zip'){ const ra=[B.upperarm_r,B.lowerarm_r,B.hand_r], la=[B.upperarm_l,B.lowerarm_l,B.hand_l]; const d=this.anchor.clone().sub(this.pos).normalize();
       for(const a of [ra,la]){ const s0=wpos(a[0],new THREE.Vector3()); ik2(a[0],a[1],a[2],s0.add(d.clone().multiplyScalar(.5)),Lv(0,-1,-.3),1); }
       for(const sd of [1,-1]){ const th=sd>0?B.thigh_l:B.thigh_r; ik2(th,sd>0?B.calf_l:B.calf_r,sd>0?B.foot_l:B.foot_r,wpos(th,new THREE.Vector3()).add(Lv(sd*.1,-.7,sd>0?.2:-.25)),Lv(0,0,1),1); } }
-    if(this.mode==='climb'){ const n=this.climbN, ph=this.climbPh*Math.PI; // alternate: left hand + right foot, then right hand + left foot
-      for(const sd of [1,-1]){ const a=sd>0?[B.upperarm_l,B.lowerarm_l,B.hand_l]:[B.upperarm_r,B.lowerarm_r,B.hand_r]; const s0=wpos(a[0],new THREE.Vector3());
-        const reach=.32+.2*Math.sin(ph+(sd>0?0:Math.PI)); const ht=s0.clone().add(Lv(sd*.2,reach,0)); this.toWall(ht).addScaledVector(n,.06);
-        ik2(a[0],a[1],a[2],ht,Lv(sd*.6,-1,-.2),1);
-        const th=sd>0?B.thigh_l:B.thigh_r, ca=sd>0?B.calf_l:B.calf_r, ft=sd>0?B.foot_l:B.foot_r; const h0=wpos(th,new THREE.Vector3());
-        const lift=.18+.16*Math.sin(ph+(sd>0?Math.PI:0)); const fp=h0.clone().add(Lv(sd*.14,-.86+lift,0)); this.toWall(fp).addScaledVector(n,.1);
-        ik2(th,ca,ft,fp,Lv(0,.2,1),1); }
-      rotAxis(B.neck_01,X,-.25); }
+    if(this.mode==='climb') this.climbPose(dt,B,Lv,X);
     // shooting arm aims at the target
     if(this.shootT>0){ const k=clamp(this.shootT/.1,0,1); const a=this.shootArm>0?[B.upperarm_l,B.lowerarm_l,B.hand_l]:[B.upperarm_r,B.lowerarm_r,B.hand_r];
       const s0=wpos(a[0],new THREE.Vector3()); ik2(a[0],a[1],a[2],s0.add(this.shootDir.clone().multiplyScalar(.6)),Lv(0,-1,-.2),k); }
     this.handWorld(this.mode==='swing'||this.mode==='zip'?this.ropeArm:this.shootArm,this.hand); this.handWorld(-this.ropeArm,this.hand2); // rope leaves the lead hand; in a two-hand grip the other hand holds just below it
     wpos(B.Head,this.headPos);
+  }
+  // Free-climb gait. Every limb holds a world-space spot on the facade plane and stays planted while the body rises.
+  // Diagonal pairs re-grip in turn (pair 0 = left hand + right foot, pair 1 = right hand + left foot), never both pairs at once,
+  // so the hands and feet carrying the weight are always on the wall. Paused = all four planted.
+  climbPose(dt,B,Lv,X){
+    const n=this.climbN, p=this.pos, tv=new THREE.Vector3(-n.z,0,n.x); const lat0=p.x*tv.x+p.z*tv.z;
+    const sgnL=Math.sign(Lv(1,0,0).dot(tv))||1; // hero-left (+x bones) along tv
+    const LIM=[{k:'lh',sd:1,hand:1,pair:0},{k:'rf',sd:-1,hand:0,pair:0},{k:'rh',sd:-1,hand:1,pair:1},{k:'lf',sd:1,hand:0,pair:1}];
+    const REST={h:[.52,.88,.24],f:[-.64,-.32,.17]}; // [low limit, step-to height] relative to the pelvis; lateral offset
+    this.climbClock=(this.climbClock||0)+dt; const now=this.climbClock;
+    if(!this.holds){ this.holds={}; for(const L of LIM){ const r=L.hand?REST.h:REST.f; const hi=L.pair===0;
+      this.holds[L.k]={y:p.y+(hi?r[1]:(r[0]+r[1])/2),l:lat0+L.sd*sgnL*r[2],mv:null}; } this.climbPair=-1; }
+    const H=this.holds; const vy=this.vel.y, vl=this.vel.x*tv.x+this.vel.z*tv.z;
+    const moving=LIM.some(L=>H[L.k].mv);
+    if(!moving){ // pick the pair whose planted limbs have fallen furthest behind
+      let best=-1, worst=0;
+      for(const pr of [0,1]){ let need=0; for(const L of LIM){ if(L.pair!==pr) continue; const r=L.hand?REST.h:REST.f, h=H[L.k];
+          need=Math.max(need,(r[0]-(h.y-p.y))*4, Math.abs(h.l-(lat0+L.sd*sgnL*r[2]))-.16); }
+        if(need>worst+(pr===this.climbPair?.05:0)){ worst=need; best=pr; } }
+      // paused on the wall: once still for .25 s, re-grip one pair at a time into a balanced 4-point rest (feet level under the hips)
+      this.climbStill=Math.hypot(vy,vl)<.05?(this.climbStill||0)+dt:0;
+      if(!(best>=0&&worst>0) && this.climbStill>.25){ const SET={lh:.80,rf:-.54,rh:.70,lf:-.50};
+        for(const pr of [0,1]){ if(LIM.some(L=>L.pair===pr&&Math.abs(H[L.k].y-(p.y+SET[L.k]))>.06)){
+          for(const L of LIM){ if(L.pair!==pr) continue; const r=L.hand?REST.h:REST.f, h=H[L.k]; h.mv={t0:now,dur:.35,y0:h.y,l0:h.l,y1:p.y+SET[L.k],l1:lat0+L.sd*sgnL*r[2]}; }
+          break; } } }
+      if(best>=0 && worst>0){ this.climbPair=best; const dur=.3;
+        for(const L of LIM){ if(L.pair!==best) continue; const r=L.hand?REST.h:REST.f, h=H[L.k];
+          h.mv={t0:now,dur,y0:h.y,l0:h.l,y1:p.y+r[1]+vy*dur*.5,l1:lat0+L.sd*sgnL*r[2]+vl*dur*1.2}; } } }
+    for(const L of LIM){ const h=H[L.k]; let off=0;
+      if(h.mv){ const u=clamp((now-h.mv.t0)/h.mv.dur,0,1), e=u*u*(3-2*u); h.y=h.mv.y0+(h.mv.y1-h.mv.y0)*e; h.l=h.mv.l0+(h.mv.l1-h.mv.l0)*e; off=Math.sin(Math.PI*u)*.06; if(u>=1) h.mv=null; }
+      const P=p.clone().addScaledVector(tv,h.l-lat0); P.y=h.y; this.toWall(P).addScaledVector(n,(L.hand?.07:.12)+off);
+      h.P=P; h.on=!h.mv; }
+    // slight chest-to-wall pitch, head up toward the next holds
+    for(const b of [B.spine_02,B.spine_03]) rotAxis(b,X,.05);
+    const into=n.clone().negate();
+    for(const L of LIM){ const sd=L.sd, P=H[L.k].P;
+      if(L.hand){ const a=sd>0?[B.upperarm_l,B.lowerarm_l,B.hand_l]:[B.upperarm_r,B.lowerarm_r,B.hand_r];
+        ik2(a[0],a[1],a[2],P,Lv(sd*.9,-1,-.15),1); // elbows down and out
+        const fm=sd>0?(B.middle_01_l||B.middle_02_l):(B.middle_01_r||B.middle_02_r); if(fm) aimBone(a[2],fm,UP.clone().multiplyScalar(.8).addScaledVector(into,.45),1); // fingers up the wall, palm on it
+      } else { const th=sd>0?B.thigh_l:B.thigh_r, ca=sd>0?B.calf_l:B.calf_r, ft=sd>0?B.foot_l:B.foot_r;
+        ik2(th,ca,ft,P,Lv(sd*.45,.1,0).addScaledVector(into,.9),1); // knees bend out and toward the wall
+        const ball=sd>0?B.ball_l:B.ball_r; if(ball) aimBone(ft,ball,into.clone().multiplyScalar(.85).add(new THREE.Vector3(0,-.35,0)),1); } } // toes pressed into the facade
+    for(const [b,q] of this.fingerBind) b.quaternion.slerp(q,.8); // open hands, palms/fingers flat on the facade (slight curl kept)
+    rotAxis(B.neck_01,X,-.3);
   }
   shoulderWorld(side){ return wpos(side>0?this.B.upperarm_l:this.B.upperarm_r,new THREE.Vector3()); }
   handWorld(side,out){ const b=side>0?this.B.hand_l:this.B.hand_r; b.updateMatrixWorld(true); const m=side>0?this.B.middle_02_l:this.B.middle_02_r; return m? wpos(m,out) : wpos(b,out); }

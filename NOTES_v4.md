@@ -72,3 +72,28 @@ Rules: licences CC0/CC-BY only (record author/licence/url/sha256 in CREDITS.md);
     - ws4_grip1_both_fp.jpg (FP looking straight ahead) shows no hands: the anchor is 54° to the side, outside the FOV.
 - Modern car sheets: shots/v4/veh5_modern_a.jpg (taxi sedan, taxi crossover, sedan, EV) and veh5_modern_b.jpg (crossover, minivan, pickup, police). These are tevy CC0 geometry with stylized baked PBR, not photoreal; plates are blank.
 - **Published** 61e7787 → https://dentfixa.github.io/webswing3d/ (with assets/ppl, 158 files, plus LICENSE-Rocketbox-MIT.txt; no symlinks; deploy4.sh now copies all tools/scen/*.json).
+
+## 12:00–12:40 KST: Shift climb pose rebuilt (t24 review: v4b stills read as dangling)
+- Problem in v4b: the climb IK re-aimed hands and feet from the shoulders and hips every frame, so nothing was planted. The limbs floated with the body (fists in the air, a straight dangling leg). animate() also turned the hero toward his velocity once sideways speed passed 1 m/s, and a small backward lean leaked in from the air branch.
+- New `climbPose()` (hero.js), a hold-based free-climb gait:
+  - Each limb owns a world-space hold on the facade plane (y + position along the wall) and stays planted while the body rises.
+  - Diagonal pairs (L hand + R foot, then R hand + L foot) re-grip in turn, never both pairs at once, so two opposite contacts always carry him. A moving limb travels on a short arc ≤6 cm off the wall over .3 s.
+  - Hold ranges relative to the pelvis: hands +.52 → +.88 (shoulder to overhead), feet −.64 → −.32 (knees always bent); lateral ±.24 for hands and ±.17 for feet.
+  - Paused (Shift held, no move): after .25 s he re-grips one pair at a time into a balanced 4-point rest (hands +.80/+.70, feet −.54/−.50).
+  - Pose: body vertical (lean 0, yaw locked facing the wall), pelvis .30 m from the facade (was .42), chest pitched .05 toward the wall, head up.
+    - Elbows bend down and out. Fingers point up the wall with the hands opened (finger bones slerped .8 toward the bind/open pose).
+    - Knees bend out and into the wall. Toes are aimed into the facade (foot→ball toward −n and slightly down).
+    - Hand targets sit .07 and foot targets .12 off the plane (bone centres), so skin touches without clipping.
+  - Ladder pace is 1.0 m/s (was 1.7), sideways 1.1 m/s. The ClimbUp_1m clip is only used for the roof mantle; the base pose under the IK is idle.
+- Unchanged: Shift is required to stick; releasing Shift or moving away lets go (no upward hop) and he falls at g; Space pushes off; mantle at the roof; no stick without Shift; zip never enters climb or wall mode.
+- Re-grab cooldown: after a Space push-off or a let-go, climbCD=.35 s blocks re-entering the climb. The hero sits inside his collision radius at .30 m, so before this fix Space + held Shift/W re-grabbed on the next substep and zeroed the push (found by the regression scenario).
+- Verification (tools/scen/v4climb3.json → chk/climb6.log; stills shots/v4/ws4_climb6_{side,back,34,pause34,pauseside}.jpg, mid-climb at y≈11.9 m, pause at 14.1 m):
+  - measured from bones, not IK targets: planted limbs' distance to the facade plane over 2 s of climbing: hands ≤1.4 cm, feet ≤2.7 cm; 53% of limb-frames planted (one diagonal pair on the wall while the other moves). Paused: all four planted (−.03…−.01 m). Pelvis .30 m; facing dot 1.00.
+  - Earlier iterations kept for reference: ws4_climb3_* (feet straighter, fists, 6 cm clipping), ws4_climb4_* (foot dangling below the sill mid-step), ws4_climb5_* (frog-splayed knee in the pause).
+  - regression (tools/scen/v4climbreg.json → chk/climbreg2.log):
+    - release Shift at 9.3 m: vy −0.16 right after (no hop), g_fit 9.71, dy −0.2% vs free fall
+    - Space push-off: 1.52 m off the wall after 10 frames, vel.n 5.8, vy 4.7
+    - climbed to the 20.5 m roof and ended standing on it
+    - zip modes zip,air,ground; no 'wall' mode anywhere
+    - no Shift: ground dy 0 in chk/climbreg.log (the climbreg2 run of that line started on the roof after the mantle, so it walked off the edge; test artifact); air impact gives air,ground
+- Remaining pose limits: window trims/sills protrude from the facade box but the holds use the flat box plane, so feet or knees can rest on or overlap a sill or lintel (it reads as perching, e.g. ws4_climb6_pause34). Hands are opened by blending to the bind pose (no real grip shapes). The moving limb's arc is a simple 6 cm lift.

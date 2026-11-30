@@ -1,0 +1,8 @@
+ready True 1.4 s {"buildMs":890,"bridges":19,"cranes":6,"billboards":26,"flags":70,"el":1,"frames":80000,"fins":1615,"boxes":7732,"verts":1406880,"waterTowers":1293,"trees":2254,"lamps":1400,"peds":40,"crowd":520,"pedPool":30,"vehicles":476,"lite":false,"quality":"high","gpu":"ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"}
+-> g=9.81 drag=0.0018
+-> release Shift at y=9.3: vy right after=-0.16 (no hop if <=0) mode=air :: g_fit=9.710 over 1.22s; dy=-7.84 vs v0t-g t^2/2=-7.86 (-0.2%) :: t=0.00 vy=-0.16 y=9.31 | t=0.42 vy=-4.24 y=8.38 | t=0.85 vy=-8.46 y=5.62 | t=1.27 vy=-12.46 y=1.25
+-> Space push-off: mode=climb vel.n=0.0 vy=1.0
+-> mantle: roof 20.5 -> mode=ground y_feet=0.15
+-> no Shift into wall: mode=ground dy=0.00 | air impact no Shift modes=air,ground
+-> zip modes=ground | all modes this run: ground,climb,air wall? false
+
