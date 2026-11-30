@@ -67,15 +67,26 @@ export function makeVehiclePools(scene,VM,mats,caps,P){
         wL:mk(G.wheelL,mats.bodyMat,cap*Math.ceil(nw/2),sh),wR:mk(G.wheelR,mats.bodyMat,cap*Math.ceil(nw/2),sh),n:0,nw:0};
       if(p.body){ p.body.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(cap*3).fill(1),3); p.body.instanceColor.setUsage(THREE.DynamicDrawUsage); }
       pools[t][l]=p; } }
-  function begin(){ for(const t in pools) for(const l in pools[t]){ const p=pools[t][l]; p.n=0; p.nL=0; p.nR=0; } }
+  // Far cars (lod2) used to cast no shadow at all, so a car's long shadow popped in/out at the 70 m LOD switch (the "black boxes
+  // appearing and disappearing" in dense traffic, worst at golden hour). Far cars now cast a shadow from a 12-tri box proxy that
+  // lives on layer 1: only the shadow cameras see layer 1 (main/mirror/GTAO cameras render layer 0), so it is never drawn on screen.
+  let shadowProxy=null; const capAll=Object.values(caps).reduce((a,b)=>Math.max(a,b),0);
+  if(!P.lite && VM.lods.includes(2) && capAll){ const g=new THREE.BoxGeometry(1,1,1).translate(0,.5,0);
+    shadowProxy=new THREE.InstancedMesh(g,new THREE.MeshBasicMaterial({color:0}),capAll); shadowProxy.count=0; shadowProxy.frustumCulled=false;
+    shadowProxy.castShadow=true; shadowProxy.receiveShadow=false; shadowProxy.layers.set(1); shadowProxy.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(shadowProxy); }
+  const _pm=new THREE.Matrix4(), _ps=new THREE.Matrix4(); let np=0;
+  function begin(){ np=0; for(const t in pools) for(const l in pools[t]){ const p=pools[t][l]; p.n=0; p.nL=0; p.nR=0; } }
   function put(type,lod,M,col,wheels){ const p=pools[type][lod]; if(!p) return; const i=p.n++;
+    if(shadowProxy && lod===2 && np<shadowProxy.instanceMatrix.count){ const m=VM.meta[type][2]||VM.meta[type][0]; // body-sized box (slightly inset)
+      _ps.makeScale(m.W*.9,m.H*.9,m.L*.94); _pm.multiplyMatrices(M,_ps); shadowProxy.setMatrixAt(np++,_pm); }
     for(const k of ['body','glass','light']) if(p[k]&&i<p[k].count+1e9){ if(i<p[k].instanceMatrix.count) p[k].setMatrixAt(i,M); }
     if(p.body&&i<p.body.instanceMatrix.count) p.body.instanceColor.setXYZ(i,col.r,col.g,col.b);
     for(const w of wheels){ const m=w.left?p.wL:p.wR; if(!m) continue; const j=w.left?p.nL++:p.nR++; if(j<m.instanceMatrix.count) m.setMatrixAt(j,w.M); } }
-  function end(){ for(const t in pools) for(const l in pools[t]){ const p=pools[t][l];
+  function end(){ if(shadowProxy){ shadowProxy.count=np; shadowProxy.instanceMatrix.needsUpdate=true; }
+    for(const t in pools) for(const l in pools[t]){ const p=pools[t][l];
       for(const k of ['body','glass','light']) if(p[k]){ p[k].count=Math.min(p.n,p[k].instanceMatrix.count); p[k].instanceMatrix.needsUpdate=true; }
       if(p.body) p.body.instanceColor.needsUpdate=true;
       if(p.wL){ p.wL.count=Math.min(p.nL,p.wL.instanceMatrix.count); p.wL.instanceMatrix.needsUpdate=true; }
       if(p.wR){ p.wR.count=Math.min(p.nR,p.wR.instanceMatrix.count); p.wR.instanceMatrix.needsUpdate=true; } } }
-  return {pools,begin,put,end};
+  return {pools,begin,put,end,get shadowProxy(){return shadowProxy;}};
 }

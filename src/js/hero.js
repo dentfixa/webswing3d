@@ -133,19 +133,24 @@ export class Hero{
     else if(lv>4){ this.trigger('land'); this.landT=.16; } }
   // v4b: the old vertical wall-run is gone. Shift (sprint) + moving into a facade = upright free-climb instead: body vertical,
   // facing the wall, hands and feet planted on it, climbing at ladder speed; at the roof edge he mantles over (ClimbUp clip).
-  // Letting go of Shift or pulling away drops him; jump pushes off. Without Shift a wall only bounces/slides him.
+  // t29: Shift grabs; releasing Shift keeps him on; Space pushes off/drops. Without Shift a wall only bounces/slides him.
   climbOK(w){ const b=this.city.boxes[w.k]; return b && w.n.y===0 && b[4]-(this.pos.y-this.H0)>1.4; }
   climbPlane(){ const b=this.city.boxes[this.climbBox], n=this.climbN; return n.x>0?b[3]:n.x<0?b[0]:n.z>0?b[5]:b[2]; }
   toWall(q){ const n=this.climbN, pl=this.climbPlane(); if(n.x!==0) q.x=pl; else q.z=pl; return q; }
   enterClimb(w){ this.mode='climb'; this.climbN=w.n.clone(); this.climbBox=w.k; this.vel.set(0,0,0); this.yaw=Math.atan2(-w.n.x,-w.n.z); this.climbPh=0; this.holds=null; this.events.push('climb'); }
   stepClimb(h,I,mv,mvl){ const p=this.pos, v=this.vel, n=this.climbN, b=this.city.boxes[this.climbBox]; if(!b){ this.mode='air'; this.airT=0; return; }
+    // t29: once attached he stays on the wall even after Shift is released. W/S = up/down, A/D = sideways along the facade.
+    // Only Space leaves (push off); a short cooldown stops the collide() check from re-grabbing on the next substep.
     if(I.jump){ v.set(n.x*7,6.5,n.z*7); this.mode='air'; this.airT=0; this.climbCD=.35; this.events.push('jump'); I.jump=false; return; }
-    if(!I.sprint || (mvl>.3 && mv.dot(n)>.35)){ v.set(n.x*2.2,0,n.z*2.2); this.mode='air'; this.airT=0; this.climbCD=.35; return; }
-    const up= mvl>.2 ? 1.0 : 0; /* ladder pace: each diagonal pair re-grips every ~.35 s */ const t=new THREE.Vector3(-n.z,0,n.x); const lat=mvl>.2? mv.dot(t)*1.1 : 0;
-    v.set(t.x*lat,up,t.z*lat); p.addScaledVector(v,h); this.climbPh+=(Math.abs(up)+Math.abs(lat))*h/.55;
+    const r=new THREE.Vector3(n.z,0,-n.x); // hero's right along the wall (he faces -n)
+    const my=clamp(I.my,-1,1), mx=clamp(I.mx,-1,1);
+    const up=Math.abs(my)>.2? my*1.0 : 0, lat=Math.abs(mx)>.2? mx*1.1 : 0; /* ladder pace m/s */
+    v.set(r.x*lat,up,r.z*lat); p.addScaledVector(v,h); this.climbPh+=(Math.abs(up)+Math.abs(lat))*h/.55;
     const pl=this.climbPlane(); if(n.x!==0) p.x=pl+n.x*CLIMB_D; else p.z=pl+n.z*CLIMB_D; this.yaw=Math.atan2(-n.x,-n.z);
-    // keep within the facade's width; mantle over the roof edge
+    // keep within the facade's width
     if(n.x!==0) p.z=clamp(p.z,b[2]+.3,b[5]-.3); else p.x=clamp(p.x,b[0]+.3,b[3]-.3);
+    // climbing down to the street: step off onto the ground
+    const sup=this.support(p.x+n.x*.4,p.z+n.z*.4,p.y-this.H0); if(up<0 && p.y-this.H0<=sup+.05){ p.y=sup+this.H0; p.addScaledVector(n,.25); v.set(0,0,0); this.mode='ground'; this.climbCD=.5; this.onLand(); return; }
     if(p.y-this.H0>b[4]-.55){ p.y=b[4]+this.H0; p.addScaledVector(n,-.75); v.set(0,0,0); this.mode='ground'; this.onLand(); this.trigger('climb'); this.events.push('mantle'); } }
   // web-zip: shoot at the facade under the crosshair; pull up to its roof edge and launch (no anchor if the roof is out of reach)
   startZip(dir){ const o=this.pos.clone().add(new THREE.Vector3(0,.6,0)); const d=dir.clone().normalize(); const h=this.city.raycast(o,d,170);
@@ -163,21 +168,24 @@ export class Hero{
   // v4b aim: the web goes diagonally forward-left or forward-right of where the player looks (about 20-55 deg off the view,
   // alternating sides like a classic swing, rising 25-65 deg). Points behind the hero / camera are never picked.
   findAnchor(fwd){
+    // t28: the web goes UP and FORWARD of the view: anchor 5-20 deg off the camera's forward (small L/R alternation so swings chain),
+    // 40-69 deg above the horizon and clearly ahead; never behind, never a near-level side attach. Wider fallback only if nothing fits.
     const o=this.pos.clone().add(new THREE.Vector3(0,.6,0));
     const baseYaw=Math.atan2(fwd.x,fwd.z); const pref=-(this.lastSide||1);
-    const offs=[.35,.5,.62,.75,.87], els=[.45,.58,.72,.86,1.0,1.15];
-    const d=new THREE.Vector3(); const B={}, S={};
-    for(const side of [pref,-pref]){ B[side]=null; S[side]=-1e9; for(const yo of offs) for(const el of els){
-      const yw=baseYaw+side*yo; d.set(Math.sin(yw)*Math.cos(el),Math.sin(el),Math.cos(yw)*Math.cos(el));
-      const h=this.city.raycast(o,d,150); if(!h)continue; if(h.point.y<this.pos.y+5)continue; if(h.t<9)continue;
-      const rx=h.point.x-this.pos.x, rz=h.point.z-this.pos.z; const fwdD=rx*fwd.x+rz*fwd.z; if(fwdD<6) continue; // must be ahead
-      const bb=this.city.boxes[h.box]; const edge=bb&&bb[4]-h.point.y<5?3:0; const ideal=clamp(38+this.pos.y*.25,38,70);
-      const sc=-Math.abs(h.t-ideal)*.35+(h.point.y-this.pos.y)*.12+edge-Math.abs(yo-.55)*7-Math.abs(el-.8)*5+Math.min(fwdD,40)*.08;
-      if(sc>S[side]){S[side]=sc;B[side]={point:h.point.clone(),normal:h.normal.clone(),box:h.box,t:h.t,side};} // raycast reuses its result object -> copy
-    } }
-    // alternate left/right: take the preferred (other-than-last) side unless it is clearly worse; first web = best side
-    if(!this.lastSide) return S[pref]>=S[-pref]?B[pref]:B[-pref];
-    return B[pref]&&S[pref]>S[-pref]-12?B[pref]:(B[-pref]||B[pref]);
+    const d=new THREE.Vector3();
+    const pass=(offs,els,idealYo,penal)=>{ const B={}, S={};
+      for(const side of [pref,-pref]){ B[side]=null; S[side]=-1e9; for(const yo of offs) for(const el of els){
+        const yw=baseYaw+side*yo; d.set(Math.sin(yw)*Math.cos(el),Math.sin(el),Math.cos(yw)*Math.cos(el));
+        const h=this.city.raycast(o,d,150); if(!h)continue; if(h.point.y<this.pos.y+6)continue; if(h.t<10)continue;
+        const rx=h.point.x-this.pos.x, rz=h.point.z-this.pos.z; const fwdD=rx*fwd.x+rz*fwd.z; if(fwdD<8) continue; // clearly ahead
+        const bb=this.city.boxes[h.box]; const edge=bb&&bb[4]-h.point.y<5?3:0; const ideal=clamp(38+this.pos.y*.25,38,70);
+        const sc=-Math.abs(h.t-ideal)*.3+edge-Math.abs(yo-idealYo)*12-Math.abs(el-.95)*6+Math.min(fwdD,40)*.1-penal;
+        if(sc>S[side]){S[side]=sc;B[side]={point:h.point.clone(),normal:h.normal.clone(),box:h.box,t:h.t,side};}
+      } }
+      if(!B[pref]&&!B[-pref]) return null;
+      if(!this.lastSide) return S[pref]>=S[-pref]?B[pref]:B[-pref];
+      return B[pref]&&S[pref]>S[-pref]-10?B[pref]:(B[-pref]||B[pref]); };
+    return pass([.09,.15,.21,.28,.35],[.7,.82,.95,1.08,1.2],.2,0) || pass([.42,.5,.58],[.62,.75,.9,1.05],.42,8);
   }
   attach(fwd,chained){
     const h=this.findAnchor(fwd); if(!h){this.events.push('noanchor');return false;}
@@ -426,7 +434,7 @@ export class Hero{
     if(!moving){ // pick the pair whose planted limbs have fallen furthest behind
       let best=-1, worst=0;
       for(const pr of [0,1]){ let need=0; for(const L of LIM){ if(L.pair!==pr) continue; const r=L.hand?REST.h:REST.f, h=H[L.k];
-          need=Math.max(need,(r[0]-(h.y-p.y))*4, Math.abs(h.l-(lat0+L.sd*sgnL*r[2]))-.16); }
+          need=Math.max(need,(r[0]-(h.y-p.y))*4,((h.y-p.y)-(r[1]+.1))*4, Math.abs(h.l-(lat0+L.sd*sgnL*r[2]))-.16); }
         if(need>worst+(pr===this.climbPair?.05:0)){ worst=need; best=pr; } }
       // paused on the wall: once still for .25 s, re-grip one pair at a time into a balanced 4-point rest (feet level under the hips)
       this.climbStill=Math.hypot(vy,vl)<.05?(this.climbStill||0)+dt:0;
@@ -436,7 +444,7 @@ export class Hero{
           break; } } }
       if(best>=0 && worst>0){ this.climbPair=best; const dur=.3;
         for(const L of LIM){ if(L.pair!==best) continue; const r=L.hand?REST.h:REST.f, h=H[L.k];
-          h.mv={t0:now,dur,y0:h.y,l0:h.l,y1:p.y+r[1]+vy*dur*.5,l1:lat0+L.sd*sgnL*r[2]+vl*dur*1.2}; } } }
+          h.mv={t0:now,dur,y0:h.y,l0:h.l,y1:p.y+(vy<-.05?r[0]+.04:r[1])+vy*dur*.5,l1:lat0+L.sd*sgnL*r[2]+vl*dur*1.2}; } } }
     for(const L of LIM){ const h=H[L.k]; let off=0;
       if(h.mv){ const u=clamp((now-h.mv.t0)/h.mv.dur,0,1), e=u*u*(3-2*u); h.y=h.mv.y0+(h.mv.y1-h.mv.y0)*e; h.l=h.mv.l0+(h.mv.l1-h.mv.l0)*e; off=Math.sin(Math.PI*u)*.06; if(u>=1) h.mv=null; }
       const P=p.clone().addScaledVector(tv,h.l-lat0); P.y=h.y; this.toWall(P).addScaledVector(n,(L.hand?.07:.12)+off);

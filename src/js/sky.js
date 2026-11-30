@@ -39,11 +39,11 @@ export function makeSky(renderer,scene,camera,P,R){
   if(P.csm){
     csm=new CSM({maxFar:P.shadowFar,cascades:P.cascades||3,mode:'practical',parent:scene,shadowMapSize:P.shadowSize,lightDirection:new THREE.Vector3(-1,-1,-1).normalize(),camera,lightIntensity:3,lightMargin:250,lightFar:3000});
     csm.fade=true;
-    for(const l of csm.lights){l.shadow.bias=-0.00015; l.shadow.normalBias=0.04;}
+    for(const l of csm.lights){l.shadow.bias=-0.00015; l.shadow.normalBias=0.04; l.shadow.camera.layers.enable(1);} // layer 1 = shadow-only proxies (far cars)
   } else {
     sun=new THREE.DirectionalLight(0xffffff,3); sun.castShadow=true; sun.shadow.mapSize.set(P.shadowSize,P.shadowSize);
     const c=sun.shadow.camera; c.left=-P.shadowBox;c.right=P.shadowBox;c.top=P.shadowBox;c.bottom=-P.shadowBox;c.near=1;c.far=1500;
-    sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.05; scene.add(sun,sun.target);
+    sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.05; sun.shadow.camera.layers.enable(1); scene.add(sun,sun.target);
   }
   R.setupMat=m=>{ if(csm) csm.setupMaterial(m); return m; };
   R.csm=csm;

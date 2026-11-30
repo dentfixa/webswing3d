@@ -252,6 +252,6 @@ export function makeNPCs(scene,R,P,city,G,web,A){
     if(v.hits>=2||extra) web.cocoon(v.body,new THREE.Vector3(lp.x*.6,T.H*.55,lp.z*.85),new THREE.Vector3(T.W*.5,T.H*.32,Math.min(T.L*.3,1.2+v.hits*.5)));
   }
   function update(dt,focus,cam){ if(cam) camPos=cam; simT+=dt; streamUpdate(focus); updateSignals(); updateVehicles(dt); updateTurning(dt); syncVehicles(dt); updatePeds(dt); updateCrowd(dt); lightU.value=simT; }
-  return {peds,vehicles,turning,update,pick,hit,laneDefs,addVehicle,TYPES,crowd,promote,stats:()=>({peds:peds.filter(p=>p.state!=='reserve').length,crowd:crowd.length,pedPool:peds.filter(p=>p.state==='reserve').length,vehicles:vehicles.length})};
+  return {peds,vehicles,turning,update,pick,hit,laneDefs,addVehicle,TYPES,crowd,promote,POOL,stats:()=>({peds:peds.filter(p=>p.state!=='reserve').length,crowd:crowd.length,pedPool:peds.filter(p=>p.state==='reserve').length,vehicles:vehicles.length})};
 }
 function lerpAng(a,b,t){let d=b-a;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;return a+d*t;}

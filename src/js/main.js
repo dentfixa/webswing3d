@@ -220,7 +220,7 @@ function frame(dt,render=true){
   if(toastT>0){toastT-=dt; if(toastT<=0) toastEl.style.opacity=0;}
   document.getElementById('cross').classList.toggle('lock',cam.mode==='fp'||true);
   const kmh=Math.round(hero.speed*3.6); document.getElementById('speed').textContent=`${kmh} km/h`;
-  document.getElementById('smode').innerHTML=`${hero.mode==='swing'?'<b>웹스윙</b>':hero.mode==='zip'?'<b>웹집</b>':hero.mode==='climb'?'<b>벽 오르기</b>':hero.mode==='air'?'공중':hero.onCar?'<b>차 위</b>':'지상'} · ${cam.mode==='fp'?'1인칭':'3인칭'} · ${LITE?'라이트(모바일)':ULTRA?'울트라':'고화질'}`;
+  document.getElementById('smode').innerHTML=`${hero.mode==='swing'?'<b>웹스윙</b>':hero.mode==='zip'?'<b>웹집</b>':hero.mode==='climb'?'<b>벽 오르기</b> <small>(WASD 이동 · Space 떨어지기)</small>':hero.mode==='air'?'공중':hero.onCar?'<b>차 위</b>':'지상'} · ${cam.mode==='fp'?'1인칭':'3인칭'} · ${LITE?'라이트(모바일)':ULTRA?'울트라':'고화질'}`;
   const f=post.fin.uniforms; f.uExposure.value=sky.state.exposure*(Q.has('exp')?+Q.get('exp'):1); f.uTime.value=simTime; f.uSpeed.value=clamp((hero.speed-16)/26,0,1)*(cam.mode==='fp'?1:.8);
   if(render){ if(wet) wet.render(); post.updateShafts(camera,sky.state.sunDir,sky.state.sunCol); post.composer.render(dt); }
 }

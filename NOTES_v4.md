@@ -97,3 +97,47 @@ Rules: licences CC0/CC-BY only (record author/licence/url/sha256 in CREDITS.md);
     - zip modes zip,air,ground; no 'wall' mode anywhere
     - no Shift: ground dy 0 in chk/climbreg.log (the climbreg2 run of that line started on the roof after the mantle, so it walked off the edge; test artifact); air impact gives air,ground
 - Remaining pose limits: window trims/sills protrude from the facade box but the holds use the flat box plane, so feet or knees can rest on or overlap a sill or lintel (it reads as perching, e.g. ws4_climb6_pause34). Hands are opened by blending to the bind pose (no real grip shapes). The moving limb's arc is a simple 6 cm lift.
+
+## t28 — "black boxes in dense traffic" + web aim higher/forward (12:18–12:50 KST)
+
+### Black boxes
+- **Not reproduced visually.** Checked:
+  - static ultra street cam at the densest cluster (22–25 cars in 25 m), 6 frames, scene scan: no stray meshes, ~100k instances, 0 bad matrices (chk/ws4_blk1_f0–f5.jpg);
+  - moving chase cam, ultra golden hour, hero flying over a 22-car cluster, 8 frames + a dark-blob detector (luma<14): every dark blob traced to the hero suit, a bus rear window, or tyres (chk/ws4_blk5_f0–f6.jpg, chk/ws4_blk5_f6_zoom.jpg);
+  - lod1 and lod2 model sheets for all 13 types: no black parts (chk/blk_lod1_all.jpg, chk/blk_lod2_all.jpg);
+  - police light bar "off" state (×0.04): renders dim red/blue, not black (chk/blk_police_before2/3.jpg) — ruled out;
+  - instance pools: counts clamped to cap, no stale slots.
+- **Code-level cause found and fixed:**
+  - far cars (lod2, >70 m) cast **no shadow at all**, while lod0/1 cars did, so a car's (box-shaped, long at golden hour) shadow popped on/off each time it crossed 70 m — the most plausible "black box appears then disappears";
+  - fix: one InstancedMesh of body-sized boxes per frame for lod2 cars, on **render layer 1** (only the CSM/sun shadow cameras enable layer 1, so the boxes cast shadows but are never drawn on screen, in GTAO or in the wet mirror);
+  - not on lite.
+  - Before/after: shots/v4/ws4_blk4_before.jpg / ws4_blk4_after.jpg (identical on screen = proxies invisible; the shadows are faint in that light so the stills don't show the pop itself).
+- If the user still sees boxes, ask for a screenshot + quality (?q=) + time of day.
+
+### Web aim (findAnchor rewrite)
+- Primary cone: yaw 5–20° alternating L/R from camera forward, elevation 40–69° (ideal 54°), hit ≥6 m above hero, ≥10 m rope, ≥8 m forward; fallback 24–33° yaw with penalty.
+- Measured (q=high, tools/scen/v4aim7.json), 8 attaches:
+  - yaw L20 R11 L20 R16 R20 R16 R12 R13°;
+  - elevation from hero 40–55°;
+  - +44…+56° above the camera look;
+  - 40–93 m above head, 33–105 m forward;
+  - ndc x −0.34…+0.23 (centre), ndc y 0.89–1.6 (top edge / just above the frame).
+  - The rope leaves the hand and exits the top-centre of the screen.
+- Stills: shots/v4/ws4_aim7_{L_chase,L_fp,R_chase,R_fp}.jpg
+
+## t29 — Shift climb: stay on after releasing Shift (12:20 KST, overrides "release = drop")
+- Shift + move into wall grabs; releasing Shift keeps mode=climb.
+- W/S up/down 1.0 m/s, A/D sideways 1.1 m/s, no input = paused with 4 holds on the wall.
+- Space = push off (v = 7 m/s out, 6.5 up) → air, 0.35 s re-grab cooldown.
+- Climbing down to the street steps off to ground. Never grabs without Shift. Mantle at the roof edge.
+- Log (tools/scen/v4climb7.json, chk/climb7.log):
+  - attach y=1.64 → Shift released, W 5 s → mode=climb y=6.64;
+  - S 2 s dy=−2.00;
+  - D 1.5 s dlat=1.65 m;
+  - pause: limbs −0.03…+0.03 m from wall;
+  - Space → air, g_fit 9.77 (1.1%);
+  - no Shift: mode=ground dy=0;
+  - climb to top → ground on roof y=20.5.
+- Stills: shots/v4/ws4_climb7_noshift_climbing.jpg, ws4_climb7_paused.jpg.
+- Leftover: facade cornice bands stick out past the climb plane and cut through the legs (visible in the paused still).
+- Help/README/HUD updated: "Shift로 잡기, Shift 떼도 매달림, WASD 이동, Space 떨어지기".

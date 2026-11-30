@@ -63,7 +63,7 @@ The fall direction follows the shot direction.
   - if the roof edge is within reach (70 m), you are pulled up to it and launched with a flip;
   - otherwise there is no anchor.
 - (v4b) The old vertical wall-run is **removed**: the hero never runs along or stands on a facade. Hitting a wall without Shift bounces or slides you off.
-- **Shift climb:** hold Shift and move into a wall and the hero climbs it upright, hands and feet on the wall (UI: 벽 오르기). Let go of Shift or move away to drop off; Space pushes off; at the roof edge he mantles over.
+- **Shift climb:** Shift + move into a wall grabs it (UI: 벽 잡기). Once on, he stays on the wall after you release Shift. W/S (↑/↓) climb up/down, A/D (←/→) move sideways, no input = paused with hands and feet on the wall. Space pushes off and drops him (falls at g; short re-grab cooldown). At the roof edge he mantles over. Without Shift a wall never grabs him.
 - Gravity is a real 9.81 m/s² with weak air drag (terminal ≈74 m/s); the fall pose follows fall speed.
 - Webs fire 20–50° diagonally left or right of where you look (alternating, angled upward, never behind you), from the hand on that side.
 - Desktop traffic is denser (high 420 moving + 56 parked, ultra 520 + 72); lite unchanged.
