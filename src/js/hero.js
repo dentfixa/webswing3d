@@ -167,7 +167,7 @@ export class Hero{
     p.addScaledVector(v,h); }
   // v4b aim: the web goes diagonally forward-left or forward-right of where the player looks (about 20-55 deg off the view,
   // alternating sides like a classic swing, rising 25-65 deg). Points behind the hero / camera are never picked.
-  findAnchor(fwd){
+  findAnchor(fwd,lead=0){
     // t28: the web goes UP and FORWARD of the view: anchor 5-20 deg off the camera's forward (small L/R alternation so swings chain),
     // 40-69 deg above the horizon and clearly ahead; never behind, never a near-level side attach. Wider fallback only if nothing fits.
     const o=this.pos.clone().add(new THREE.Vector3(0,.6,0));
@@ -177,7 +177,7 @@ export class Hero{
       for(const side of [pref,-pref]){ B[side]=null; S[side]=-1e9; for(const yo of offs) for(const el of els){
         const yw=baseYaw+side*yo; d.set(Math.sin(yw)*Math.cos(el),Math.sin(el),Math.cos(yw)*Math.cos(el));
         const h=this.city.raycast(o,d,150); if(!h)continue; if(h.point.y<this.pos.y+6)continue; if(h.t<10)continue;
-        const rx=h.point.x-this.pos.x, rz=h.point.z-this.pos.z; const fwdD=rx*fwd.x+rz*fwd.z; if(fwdD<8) continue; // clearly ahead
+        const rx=h.point.x-this.pos.x-this.vel.x*lead, rz=h.point.z-this.pos.z-this.vel.z*lead; /* t31: ahead of where he will be when the web lands */ const fwdD=rx*fwd.x+rz*fwd.z; if(fwdD<8) continue; // clearly ahead
         const bb=this.city.boxes[h.box]; const edge=bb&&bb[4]-h.point.y<5?3:0; const ideal=clamp(38+this.pos.y*.25,38,70);
         const sc=-Math.abs(h.t-ideal)*.3+edge-Math.abs(yo-idealYo)*12-Math.abs(el-.95)*6+Math.min(fwdD,40)*.1-penal;
         if(sc>S[side]){S[side]=sc;B[side]={point:h.point.clone(),normal:h.normal.clone(),box:h.box,t:h.t,side};}
@@ -187,8 +187,8 @@ export class Hero{
       return B[pref]&&S[pref]>S[-pref]-10?B[pref]:(B[-pref]||B[pref]); };
     return pass([.09,.15,.21,.28,.35],[.7,.82,.95,1.08,1.2],.2,0) || pass([.42,.5,.58],[.62,.75,.9,1.05],.42,8);
   }
-  attach(fwd,chained){
-    const h=this.findAnchor(fwd); if(!h){this.events.push('noanchor');return false;}
+  attach(fwd,chained,preset){
+    const h=preset||this.findAnchor(fwd); if(!h){this.events.push('noanchor');return false;}
     const RP=this.P.rope;
     this.anchor.copy(h.point).addScaledVector(h.normal,.05);
     const dist=this.anchor.distanceTo(this.pos); this.lastSide=h.side||-this.lastSide; this.attachDist=dist;
@@ -239,7 +239,18 @@ export class Hero{
     const mv=new THREE.Vector3().addScaledVector(fwd,I.my).addScaledVector(right,I.mx); const mvl=Math.min(1,mv.length()); if(mvl>1e-3)mv.normalize();
     // chained swings: keep the swing button held, tap jump to fling off -> the other hand fires the next web on the way down
     if(I.swing && this.swingLock && this.mode==='air' && this.chainArm && this.airT>this.P.rope.chain && this.vel.y<3){ this.swingLock=false; this.chainNext=true; }
-    if(I.swing && this.mode!=='swing' && !this.swingLock){ const vh=this.vel.clone().setY(0); const aim=(this.mode!=='ground'&&vh.lengthSq()>25&&vh.normalize().dot(fwd)>.3)?fwd.clone().lerp(vh,.25).normalize():fwd; const ok=this.attach(aim,this.chainNext); this.chainNext=false; this.chainArm=false; if(!ok) this.swingLock=true; }
+    // t31: the web is a real projectile. It leaves the hand with v = u*WEB_S + hero.vel (the hero's own velocity is added), u solved so the
+    // tip intercepts the anchor; the swing only starts when the tip arrives. Relative to the body the tip always flies straight out along u.
+    if(I.swing && this.mode!=='swing' && !this.swingLock && !this.webFly){ const vh=this.vel.clone().setY(0); const aim=(this.mode!=='ground'&&vh.lengthSq()>25&&vh.normalize().dot(fwd)>.3)?fwd.clone().lerp(vh,.25).normalize():fwd;
+      const h=this.findAnchor(aim,.3); this.chainNext=false; this.chainArm=false;
+      if(!h){ this.events.push('noanchor'); this.swingLock=true; }
+      else { const A=h.point.clone().addScaledVector(h.normal,.05); const h0=(this.hand.lengthSq()>0?this.hand:this.pos).clone(); const R=A.clone().sub(h0), V=this.vel.clone(), S=this.P.webSpeed||220;
+        const a=V.lengthSq()-S*S, b=-2*R.dot(V), c=R.lengthSq(); const disc=Math.max(0,b*b-4*a*c); let t=(-b-Math.sqrt(disc))/(2*a); if(!(t>0)) t=(-b+Math.sqrt(disc))/(2*a); if(!(t>0)) t=R.length()/S;
+        const u=R.clone().addScaledVector(V,-t).multiplyScalar(1/(S*t)); const vt=u.clone().multiplyScalar(S).add(V);
+        this.webFly={h,aim:aim.clone(),tip:h0.clone(),v:vt,u,t:0,T:t,S,vh0:V.clone()}; this.shootAt(u); this.events.push('webshoot'); } }
+    if(this.webFly){ const W=this.webFly; if(!I.swing||this.mode==='swing'){ this.webFly=null; }
+      else { W.t+=dt; W.tip.addScaledVector(W.v,dt); this.shootT=Math.max(this.shootT||0,.2);
+        if(W.t>=W.T){ this.webFly=null; const ok=this.attach(W.aim,false,W.h); if(!ok) this.swingLock=true; } } }
     if(!I.swing){ this.swingLock=false; if(this.mode==='swing') this.release(false); }
     if(I.zip && this.mode!=='zip') this.startZip(I.zipDir||fwd);
     if(I.jump){ if(this.mode==='ground'&&this.landT<=0){ this.trigger('jumpS'); this.vel.y=I.sprint?8.7:7.5; /* same apex as before at g=15.7 */ if(this.ride){ this.vel.x+=this.lastRideVel.x; this.vel.z+=this.lastRideVel.z; } this.mode='air'; this.airT=0; this.events.push('jump'); } else if(this.mode==='swing'){ this.release(true); this.swingLock=true; this.chainArm=true; } }

@@ -36,7 +36,7 @@ mat4 boneM(float row,float b){ int x=int(b)*3, y=int(row); return transpose(mat4
 mat4 skinM(float row){ return boneM(row,skinIndex.x)*skinWeight.x+boneM(row,skinIndex.y)*skinWeight.y+boneM(row,skinIndex.z)*skinWeight.z+boneM(row,skinIndex.w)*skinWeight.w; }`:''}`)
    .replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
 vBind=position; ${crowd?`float nf=iAnim.y; float fr=fract(iAnim.z)*nf; float f0=floor(fr); float f1=mod(f0+1.,nf); float fw=fr-f0; mat4 SM=skinM(iAnim.x+f0)*(1.-fw)+skinM(iAnim.x+f1)*fw;
-objectNormal=mat3(SM)*objectNormal; vec3 tc=unpk(iCol.x); vTint=vec4(pow(tc,vec3(2.2)),iCol.y);`:''}`)
+objectNormal=mat3(SM)*objectNormal; if(dot(objectNormal,objectNormal)<1e-12) objectNormal=vec3(0.,1.,0.); /* t30: zero normal -> NaN on desktop GPUs -> bloom black block */ vec3 tc=unpk(iCol.x); vTint=vec4(pow(tc,vec3(2.2)),iCol.y);`:''}`)
    .replace('#include <begin_vertex>',`#include <begin_vertex>
 ${crowd?'transformed=(SM*vec4(position,1.)).xyz;':''}`);
   s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
@@ -86,6 +86,7 @@ export function makePeds(scene,R,P,city,web,A,blocks,pedPos,lerpAng){
       const lod=A[vkey(vid)+'Lod'].body; const g=lod.geometry.clone();
       for(const n of ['skinIndex','skinWeight']){ const a=g.attributes[n]; const f=new Float32Array(a.count*4); for(let i=0;i<a.count;i++) for(let c=0;c<4;c++) f[i*4+c]=a.getComponent(i,c); g.setAttribute(n,new THREE.BufferAttribute(f,4)); }
       for(const n of Object.keys(g.attributes)) if(!['position','normal','color','skinIndex','skinWeight'].includes(n)) g.deleteAttribute(n);
+      { const N=g.attributes.normal; let fixd=0; if(N) for(let i=0;i<N.count;i++){ const x=N.getX(i),y=N.getY(i),z=N.getZ(i); if(!(x*x+y*y+z*z>1e-8)){ N.setXYZ(i,0,1,0); fixd++; } } if(fixd) console.info('crowd',vid,'fixed zero normals',fixd); } // t30
       const m=newMat(vid,true); m.userData.bones={value:bk.tex};
       addPatch(m,s=>{ s.uniforms.uBones=m.userData.bones; s.uniforms.uBand=m.userData.u.uBand; tintPatch(true)(s); },'crowd-'+vid);
       const n=list.length; const mk=(sz)=>new THREE.InstancedBufferAttribute(new Float32Array(n*sz),sz);

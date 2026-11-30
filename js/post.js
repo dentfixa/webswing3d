@@ -50,6 +50,15 @@ void main(){
   if(uGrain>0.){ float g=hash(gl_FragCoord.xy*.731+fract(uTime*7.31)*137.)-.5; float Ls=dot(s,vec3(.299,.587,.114)); s+=g*uGrain*(1.-Ls*.7)*(.35+Ls); } // luminance-weighted film grain
   gl_FragColor=vec4(clamp(s,0.,1.),1.);
 }`};
+// t30 black-box fix: a sub-pixel specular hot spot (sun mirrored in car glass / clearcoat, roughness .02-.05) can exceed the half-float
+// max (65504) -> Inf, and Inf*0 in a blur -> NaN. UnrealBloom's mip chain (1/2..1/32 res) then smears that NaN into huge screen-aligned
+// black blocks (exactly the stepped rectangle in the user's screenshot). This pass replaces non-finite values (checked on the raw bits so
+// no driver can optimise the test away) and clamps HDR to 256 before GTAO's output reaches shafts/bloom.
+const Sanitize={uniforms:{tDiffuse:{value:null}},vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+fragmentShader:`uniform sampler2D tDiffuse;varying vec2 vUv;
+vec3 fix3(vec3 c){ uvec3 u=floatBitsToUint(c); bvec3 ex=equal(u&uvec3(0x7f800000u),uvec3(0x7f800000u)); bvec3 nan=bvec3(ex.x&&(u.x&0x7fffffu)!=0u,ex.y&&(u.y&0x7fffffu)!=0u,ex.z&&(u.z&0x7fffffu)!=0u);
+  if(nan.x||nan.y||nan.z) return vec3(0.); vec3 r=c; if(ex.x) r.x=c.x>0.?256.:0.; if(ex.y) r.y=c.y>0.?256.:0.; if(ex.z) r.z=c.z>0.?256.:0.; return clamp(r,0.,256.); }
+void main(){ vec4 t=texture2D(tDiffuse,vUv); gl_FragColor=vec4(fix3(t.rgb),1.); }`};
 export function makePost(renderer,scene,camera,P){
   const sz=renderer.getDrawingBufferSize(new THREE.Vector2());
   const rt=new THREE.WebGLRenderTarget(sz.x,sz.y,{type:THREE.HalfFloatType,format:THREE.RGBAFormat,samples:P.msaa,depthBuffer:true});
@@ -59,6 +68,7 @@ export function makePost(renderer,scene,camera,P){
   if(P.ao){ ao=new GTAOPass(scene,camera,sz.x,sz.y); ao.output=GTAOPass.OUTPUT.Default; ao.blendIntensity=.85;
     ao.updateGtaoMaterial({radius:2.2,distanceExponent:1.5,thickness:4,scale:1,samples:12,distanceFallOff:1,screenSpaceRadius:false});
     ao.updatePdMaterial({lumaPhi:10,depthPhi:2,normalPhi:3,radius:6,rings:2,samples:12}); composer.addPass(ao); }
+  const sanitize=new ShaderPass(Sanitize); composer.addPass(sanitize); // t30: kill Inf/NaN before shafts + bloom
   let shafts=null;
   if(P.shafts&&ao){ shafts=new ShaderPass(Shafts); shafts.uniforms.tDepth.value=ao.depthTexture; composer.addPass(shafts); }
   let bloom=null;
@@ -72,5 +82,5 @@ export function makePost(renderer,scene,camera,P){
     const u=_p.x*.5+.5, v=_p.y*.5+.5; const off=Math.max(0,Math.max(Math.abs(u-.5),Math.abs(v-.5))-.5);
     shafts.uniforms.uSun.value.set(u,v); shafts.uniforms.uOn.value=inFront?Math.max(0,1-off*1.6):0; shafts.uniforms.uCol.value.copy(sunCol).multiplyScalar(.55);
     shafts.uniforms.uAsp.value=camera.aspect; }
-  return {composer,fin,bloom,shafts,smaa,ao,updateShafts,setSize(w,h){composer.setSize(w,h); fin.uniforms.uRes.value.set(w,h);}};
+  return {composer,fin,bloom,shafts,smaa,ao,sanitize,updateShafts,setSize(w,h){composer.setSize(w,h); fin.uniforms.uRes.value.set(w,h);}};
 }

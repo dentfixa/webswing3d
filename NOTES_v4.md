@@ -141,3 +141,27 @@ Rules: licences CC0/CC-BY only (record author/licence/url/sha256 in CREDITS.md);
 - Stills: shots/v4/ws4_climb7_noshift_climbing.jpg, ws4_climb7_paused.jpg.
 - Leftover: facade cornice bands stick out past the climb plane and cut through the legs (visible in the paused still).
 - Help/README/HUD updated: "Shift로 잡기, Shift 떼도 매달림, WASD 이동, Space 떨어지기".
+
+## t30 — the real black box (12:51 KST, user screenshot shots/v4/user_blackbox_qhigh.png, q=high and ultra, desktop only)
+- The t28 "70 m far-car shadow" diagnosis was **wrong**. The screenshot shows a screen-aligned, stepped black rectangle (edges vertical/horizontal, lower step at exactly half the width). That is the footprint of a **NaN pixel smeared by UnrealBloom's mip chain** (1/2…1/32 res blurs), not a 3D object. Bloom is on for high and ultra only (not lite), which matches.
+- **NaN source found:** the instanced **crowd** mesh (sidewalk people, peds.js; one variant, 1132 verts) had **37 vertices with zero normals**.
+  - Skinning keeps a zero normal at zero; desktop GPUs return NaN for normalize(0), so those triangles shade NaN (and write NaN into GTAO's normal buffer).
+  - The crowd stands right beside traffic.
+  - SwiftShader returns 0 instead and flushes NaN on half-float writes, so the black block itself cannot be reproduced on the box. An injected NaN pixel also stayed invisible there.
+- **Fixes:**
+  1. Crowd zero normals are replaced with (0,1,0) at load, and the crowd vertex shader guards objectNormal (also covers zero skin weights). A scan of all scene geometries now finds 0 zero/NaN normals and 0 bad positions (high: 190 geos, ultra: 255; crowd 17,793 verts, 0 zero skin weights).
+  2. A new post pass ("Sanitize", post.js) runs after RenderPass/GTAO, before shafts + bloom. It replaces NaN with 0 and ±Inf/over-range with ≤256, testing the raw float bits so drivers cannot optimise it away. Any future NaN can then only ever cost a single pixel, never a block. An injected Inf pixel without the guard gave a huge white flare (ws4_bb_*_before_inf.jpg); with the guard it was normal.
+- The t28 shadow proxy stays. It is on layer 1, the main camera mask is the default (layer 0 only), the mirror camera copies that mask, and GTAO uses the main camera, so it is never in any colour buffer.
+- Stills:
+  - shots/v4/ws4_bb_high_after_street.jpg, ws4_bb_ultra_clean.jpg (street level next to bus/taxi, after the fix);
+  - injection pairs ws4_bb_{high,ultra}_{before,after}_{inf,nan}.jpg.
+- Lite was not investigated (user: desktop only).
+
+## t31/t32 — web speed includes the hero's velocity
+- The web is now a projectile: v_tip = u*220 m/s + v_hero (?webv= overrides 220). u is solved (intercept quadratic) so the tip lands on the chosen anchor. The swing attaches only when the tip arrives (0.24–0.5 s); before, physics attached instantly while the visual lerped from the moving hand.
+- findAnchor's "ahead" test is now measured from where the hero will be 0.3 s later.
+- Measured (q=high, tools/scen/v4web1.json + v4web2.json, hero at 25/32/40 m/s):
+  - |v_tip| = 238 / 244 / 248 m/s;
+  - hand→tip horizontal angle vs velocity 12–27° the whole flight, tip 2→48 m ahead of the hand along v;
+  - at attach the anchor was 65.0 / 76.2 / 68.8 m ahead, 69–81 m up, 20–32 m to the side (elevation 44–47°).
+- Stills at 35 m/s mid-flight: shots/v4/ws4_web1_chase_35.jpg, ws4_web1_fp_35.jpg.

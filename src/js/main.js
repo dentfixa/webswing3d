@@ -33,6 +33,7 @@ const P= LITE? {lite:true,NA:6,NS:12,coreA:[1,4],coreS:[2,9],parks:['2,5'],mid:[
  : {lite:false,NA:10,NS:22,coreA:[2,7],coreS:[6,16],parks:['4,10'],mid:[0,-120],down:[60,560],hq:true,csm:true,shadowSize:ULTRA?4096:2048,cascades:ULTRA?4:3,shadowFar:ULTRA?900:650,fog:.00052,
    peds:40,pedPool:30,crowd:ULTRA?720:520,cars:ULTRA?520:420,parked:ULTRA?72:56,pedVariants:10,maxTrees:2400,maxLamps:1400,msaa:4,bloom:true,dpr:Math.min(devicePixelRatio,2),maxWallSplats:60,maxFrames:80000,ao:true,drag:.0018,gravity:+(Q.get('g')||9.81),far:3200,
    ultra:ULTRA,wet:ULTRA,shafts:ULTRA,grain:ULTRA,smaa:ULTRA};
+P.webSpeed=+(Q.get('webv')||220); // t31 web tip speed relative to the hand (hero velocity is added on top)
 P.quality=QUAL; P.gpu=GPU;
 if(Q.has('crowd')) P.crowd=+Q.get('crowd'); if(Q.has('cars')) P.cars=+Q.get('cars');
 // rubber web rope tuning (all overridable from the URL: ?k=220&zeta=.12 ...)
@@ -210,7 +211,8 @@ function frame(dt,render=true){
     else if(ev==='launch'||ev==='vault'){ cam.punch+=6; cam.shake=Math.max(cam.shake,.4); }
     else if(ev==='zip'){ cam.punch+=5; }
     else if(ev==='carland'){ cam.shake=Math.max(cam.shake,.3); } }
-  if(hero.mode==='swing'||hero.mode==='zip'){ if(!web.ropeState.on) web.ropeAttach(hero.hand,hero.anchor,hero.L-.6); web.ropeState.len=Math.max(3,hero.L-.6); web.ropeState.anchor.copy(hero.anchor); }
+  if(hero.webFly&&hero.mode!=='swing'){ const W=hero.webFly; if(!web.ropeState.on) web.ropeAttach(hero.hand,W.tip,1); web.ropeState.shoot=1; web.ropeState.len=Math.max(1,hero.hand.distanceTo(W.tip)); web.ropeState.anchor.copy(W.tip); }
+  else if(hero.mode==='swing'||hero.mode==='zip'){ if(!web.ropeState.on) web.ropeAttach(hero.hand,hero.anchor,hero.L-.6); web.ropeState.len=Math.max(3,hero.L-.6); web.ropeState.anchor.copy(hero.anchor); }
   else if(web.ropeState.on) web.ropeRelease();
   npcs.update(dt,hero.pos,camera.position);
   if(!window.APP.freeCam) updateCamera(dt);
