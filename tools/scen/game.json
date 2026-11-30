@@ -1,0 +1,6 @@
+[["(()=>{window.H=(dt,n)=>APP.step(dt,n,false); window.aim=(p,back,up,side)=>{const c=APP.camera,h=APP.hero;const d=p.clone().sub(h.pos);d.y=0;d.normalize();const r=new APP.THREE.Vector3(d.z,0,-d.x);c.position.copy(h.pos).addScaledVector(d,-back).addScaledVector(r,side||0).setY(h.pos.y+up);c.lookAt(p);c.updateProjectionMatrix();}; APP.setTime(0); return 1})()",null],
+ ["(()=>{const h=APP.hero;h.pos.set(h.pos.x-8,30,h.pos.z-40);h.vel.set(0,-2,16);h.mode='air';APP.cam.yaw=Math.PI;APP.cam.pitch=.05;APP.forceSwing=true;H(1/60,50);return h.mode+' L='+h.L.toFixed(1)+' anchor='+h.anchor.toArray().map(v=>v.toFixed(0))+' v='+h.speed.toFixed(1)})()","/workspace/webswing3d/shots/g_swing_chase.jpg"],
+ ["(()=>{H(1/60,25);return APP.hero.mode+' v='+APP.hero.speed.toFixed(1)+' y='+APP.hero.pos.y.toFixed(1)})()","/workspace/webswing3d/shots/g_swing_chase2.jpg"],
+ ["(()=>{APP.toggleCam();H(1/60,20);return APP.cam.mode+' '+APP.hero.mode})()","/workspace/webswing3d/shots/g_swing_fp.jpg"],
+ ["(()=>{APP.forceSwing=false;H(1/60,240);APP.toggleCam();H(1/60,10);return APP.hero.mode+' pos='+APP.hero.pos.toArray().map(v=>v.toFixed(0))})()","/workspace/webswing3d/shots/g_after.jpg"]
+]

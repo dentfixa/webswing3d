@@ -15,3 +15,53 @@ Rules: licences CC0/CC-BY only (record author/licence/url/sha256 in CREDITS.md);
 - GOTCHA: R.setupMat (CSM) REPLACES onBeforeCompile: call it BEFORE addPatch
 - colours sampled (refs/, Commons CC-BY/BY-SA, refs/refs.json): taxi #ebaa40 -> paint #eda634; NYPD blue #1d3f72; MTA band #213858, body #e0e9eb, blue livery #284b79 (40% of buses)
 - vehicles in game working (vehmodels.js + npc.js pools); dbg/veh.html = contact sheet page (types=,lod=,yaw=,cam=)
+- truck now = tevy ambulance rebaked (livery desat, beacons/screen dropped, lampMaxY 2.15, snapN) — box-truck_3da no longer shipped
+- ride test tools/scen/v4ride.json OK (truck 19 m, sedan 9.6 m carried; parked block ok). NB scenario needs APP.sim warmup (first update re-streams all vehicles) + hero vel = car vel
+- CREDITS v4 vehicle + refs section written (tevy models CC0 1.0 per README)
+- PUBLISHED WIP gh b7b275a (deploy: rm site/assets_src symlinks; cp site/{assets,js,dbg,vendor,index.html}, src (minus assets), tools, md)
+- NEXT: people (retarget tevy ppl -> UAL skeleton), then shots/mp4/mem, here.now
+- DEPLOY GOTCHA: site/assets_src symlinks recreated for dbg; deploy copies only assets,js,dbg,vendor,index.html
+- PEOPLE DONE: tools/ppl_build.mjs (pose src rig to UAL T-pose, UAL skeleton w/ src proportions, weight remap by name). 10 variants: tevy casual/dogwalk/hiker + Grab3D woman/oldwoman/business/oldman/hoodie/man/doctor (female-athlete download kept failing)
+  files src/assets/ppl/<id>.glb (textured; grab3d ~30k tris since UV seams block simplify), <id>_mid.glb (6k vc, lite peds), <id>_lod.glb (2.2k vc, crowd), <id>_{d,n}_{1024,512}.jpg, ppl_meta.json
+  rig.js loads A['p_'+id] (+Lod); peds.js rewritten head: garment recolour shader (TINT_FRAG, palette k-means of crowd photos), crowd per variant bake. Hero keeps male.glb. female/hair/lod assets no longer loaded
+  scen: v4p.json (close/side/mid), v4pc.json (close peds), v4hits.json (hit reactions OK)
+- [x] lite mem (people+veh, before fixes): chk/mem_lite1.log: download 4.69 MB, ready 3.4 s, geo 20 MB, tex 7.7 MB (ETC1 est 9.6), heap 78.7 MB, no crash (v3: 4.44/20.5/14.3/65.7)
+- 09:50 user review: fix list = (1) T-pose first frame (2) wall-glue pose looks T-pose; contact sheet 7 reactions (3) businessman black slab? (4) woman UV check mid/lod/1024 (5) truck = ambulance leftovers -> real box truck (6) vehicles vs refs
+- 10:00-10:30 fixes: [x] T-pose first frame (initial weight=1 + mixer.update(0); v4tpose.json: 0 armUp at frame1, after promote x8, after restream) [x] 7 reactions posed (shots/v4/react_sheet.jpg) [x] slab = scene storefront pier/lamp pole (not model) [x] woman UVs clean (simplifyWithAttributes) [x] truck = tow-truck cab + procedural cargo box [x] taxi checker node dropped (blur smudge)
+- 10:26 USER: "사람과 차를 좀더 고화질로" -> v4b HQ pass
+  PEOPLE v4b: Microsoft Rocketbox (MIT, github microsoft/Microsoft-Rocketbox), 16 realistic adults (8F 8M: Business_F01-03, Female_Adult_01/04/11/13, Sports_F02, Business_M02/04/06, Delivery_M01, Male_Adult_04/06/08/12)
+    tools/rb_get.py (download fbx+tga -> 3072x2048 atlas d/n/r/a, deletes tga) -> /tmp/fbx/FBX2glTF -> tools/rb_prep.mjs (1 prim, atlas uv; joints already Y-up +Z fwd: NO root rotation) -> ppl_build (Bip01 map, armDown 9deg)
+    ids bf1 bf2 bf3 f01 f04 f11 f13 sf2 bm2 bm4 bm6 dm1 m04 m06 m08 m12; old v4a outputs moved to assets_src/ppl_v4a_built/ (not shipped)
+    runtime: ultra d_2048(2304x1536)+n_1024, high d_1024+n_512, r_512 roughness, a_512 alphaTest DoubleSide; lite: 10 ids (LITE_IDS in rig.js), _mid vc
+  VEH v4b: police = tevy suv + livery shader + procedural light bar/push bar (opts.police); sedan lod0 = family-sedan lod0 (134k tris); taxi checker dropped
+  build.sh now copies src/dbg -> site/dbg (old site/dbg was stale!); favicon data: link added (the 404s were favicon + stale dbg page n_2048)
+- 11:17 INTERRUPT: tools/scen/v4vid.json is ~96 frames at 20–340s/frame on SwiftShader. Killed PIDs 3668196/3668197. Do NOT record long videos. Stills only, then optional 8–12 frame mp4 AFTER publish.
+- 11:17 review: Rocketbox people look much better (shots/v4/ppl4b_*). Still broken: rb_close1.jpg hands/arms through the back; react4b_chest_wall.jpg still T-pose arms-up; cars still stylized tevy (b2_taxi checker blur still visible, police SUV boxy). ppl NOT in deploy-repo. Next: fix people rig, upgrade cars, publish WIP with ppl, lite mem. No long Chrome awaits.
+
+## 11:20–11:45 KST: wall-run removed, Shift climb, gravity, aim, mouse look, modern cars
+- **Wall-run removed** (hero.js; backup /tmp/hero_prewall.js): no enterWall/stepWall/wall pose/wall jump, no sprint-into-wall or air-impact stick. Facade hits only bounce or slide ('wallhit' event, impact >6 m/s).
+- **Shift climb** (mode 'climb'): only while Shift is held AND moving into a wall that rises more than 1.4 m above the feet. Body upright, facing the wall at .42 m, alternating hand/foot IK on the wall plane, up 1.7 m/s, sideways 1.1 m/s. Releasing Shift or moving away lets go (2.2 m/s off the wall), jump pushes off (n*7, y 6.5), mantles at the roof top. HUD shows '벽 오르기' only while climbing; '벽달리기' is gone. Zip that can't reach a roof (>70 m) gives 'noanchor', with no perch.
+  - verified (tools/scen/v4climb.json, chk/climb2.log): Shift+W into a facade gives mode=climb, y 1.1 → 17.7 m. Stills chk/ws4_climb_side1.jpg and ws4_climb_back1.jpg (upright, hands on the wall; the feet hang a little rather than pressing in). No Shift + W into the wall: mode ground, dy 0.00 (chk/ws4_noshift1.jpg). Air impact at 16 m/s without Shift: modes air,ground only. Modes seen over the whole run: ground,climb,air,swing. 'wall' never appeared.
+- **Gravity** g=9.81 by default on all tiers (?g= kept), drag .0018·v² (terminal ≈74 m/s). Jump v0 8.7/7.5 and zip launch vy 8.3, so jump/launch heights are close to before. The fall pose blends air→fall with -vy (k=(-vy-2)/12) and the fall clip speeds up with speed.
+  - logged fits (vy slope; dy vs v0·t−g·t²/2):
+    - let go of the Shift climb at 17.7 m: g_fit 9.614 over 1.77 s (−2.0%, drag), dy −16.05 vs −16.18 (−0.8%); vy −0.16 → −6.03 (0.6 s) → −11.99 (1.22 s) → −17.63 (1.82 s)
+    - web released at the swing apex (y 31.7): g_fit 9.655 over 1.93 s (−1.6%), dy −14.63 vs −14.72 (−0.6%)
+    - plain jump: g_fit 9.808 over 1.45 s (0.0%); vy 7.33 → 2.41 → −2.50 → −7.38
+    - long-fall still: chk/ws4_fall1.jpg (released at 20.6 m, still at vy −9.1)
+  - rope K=175 is unchanged (the swing still attaches and arcs; the pendulum period is longer under the real g).
+- **Web aim**: findAnchor aims 20–50° left or right of the camera forward, alternating sides (prefers -lastSide), elevation 26–66°, rejecting anchors less than 6 m ahead (never behind). attach() uses the camera direction, and the rope arm = anchor side (the forced flip on chained swings was removed). The aim is blended .25 toward velocity only when moving and aligned.
+  - tools/scen/v4aim.json → chk/aim4.log: attach1 LEFT 43°, elev 34°, 29.8 m ahead, rope from the left hand (hand→anchor dot .73 chase, .97 FP). Stills chk/ws4_aim2_chase1.jpg (= aim4) and chk/ws4_aim2_fp1.jpg.
+  - right side (tools/scen/v4aimR.json, chk/aimR2.log): RIGHT, elev 34–36°, rope from the right hand (FP dot .98). Stills chk/ws4_aim6_chaseR.jpg and chk/ws4_aim6_fpR.jpg. That attach measured 14–16°, from the old .25 rad fallback offset, which is now removed (offsets .35–.87 rad = 20–50°).
+  - Side choice: after the first web, take the side other than the last one unless its best anchor scores more than 12 below the other side's (e.g. only short buildings on that side). A 6-web chain up the avenue went L,L,L (right side only low buildings, scores −21 vs +1), then L,R,L,R once higher.
+  - findAnchor now copies the raycast hit per side (defensive; raycast already returns fresh objects).
+  - In findAnchor the side bonus is replaced by a per-side best plus that 12-point rule. lastSide starts at 0 (the first web takes the best side).
+- Lite: the vehicle loader drops minivan/ev/pickup/taxi2 on lite (keeps the iPhone download as in v4b).
+- **Mouse look** (t26u): main.js had one mouse path shared by chase + FPS: `cam.yaw/pitch -= movementX/Y * .0022`. It is now `MOUSE_LOOK = .0022*2/3 = .0014667` rad/px, with the new `?look=<rad/px>` override. The touch-drag look (.0055, not mouse), keyboard and the auto-follow are unchanged.
+- **Resize fix**: guarded `post` in the resize handler (the lite PAGEERROR 'setSize').
+- **Cars, modern pass** (tools/veh_build.mjs, tevy CC0): the old Crown-Vic-style yellow-taxi is retired. taxi = family-sedan (Camry-class) + a procedural slim roof sign (white housing, steady lit panels, no lettering). taxi2 = suv (RAV4-class) + sign (30% of taxis). New types: ev (electric-gt), minivan (family-minivan), pickup (pickup-truck). sedan bucket = sedan/ev/hatch/wagon, suv bucket = suv/minivan/pickup. Density: high cars 260→420, parked 36→56; ultra 300→520 and 44→72; lite unchanged (64/14). The non-step-city-bus was not used: it is built for left-side kerbs (doors on the wrong side for NYC).
+- **Lite mem 4c** (chk/mem_lite4c.log, iPhone UA, after the resize guard + car changes): download 4.62 MB, ready 3.5 s, JS heap 78.2 MB, geo 20 MB, tex 7.7 MB (ETC1 est. 9.6), renderer RSS peak 560 MB, no crash, no PAGEERROR.
+- **Grip (t27u): left hand, right hand or both hands.** hero.grip = 1 (L) / -1 (R) / 2 (both); wBoth blends the pose over ~0.1 s.
+  - One hand: as before, alternating with the anchor side; the rope leaves that hand (hero.hand = lead hand).
+  - Both hands on the same line: the lead hand on top and the other hand 0.14 m below it on the rope, in front of the chest; the rope still starts at the top hand, so it is one line, not split.
+  - Auto rule (with hysteresis, no flicker), switching to both on any of: a yank after a long attach (>45 m, while reeling), tension >2.4 g sustained for .12 s, stretch >20% (slingshot load), or holding W to pump/reel. It returns to one hand after ~.6 s of easy load. Manual: hold C (or E on top of the mouse swing) for both hands. Test hook: hero.forceGrip = 1 / -1 / 2.
+  - Physics: two hands make the rope spring K ×1.12 and damping ×1.15, and raise swing air control from 4 to 5.2. g stays 9.81 and the rope still only pulls (rubber band).

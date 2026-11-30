@@ -4,22 +4,30 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 export async function loadAssets(P,msg){
   const L=new GLTFLoader(), TL=new THREE.TextureLoader(), base=new URL('../assets/',import.meta.url).href;
   const ts=P.lite?512:1024;
   const tex=(u,srgb)=>TL.loadAsync(base+u).then(t=>{ t.flipY=false; if(srgb) t.colorSpace=THREE.SRGBColorSpace; t.anisotropy=P.lite?2:4; return t; });
   msg&&msg('캐릭터와 모션을 불러오는 중…');
-  const [an,ma,fe,mal,fel,ha,md,mn,fd,fn,h1,h2]=await Promise.all([L.loadAsync(base+'anims.glb'),L.loadAsync(base+'male.glb'),L.loadAsync(base+'female.glb'),L.loadAsync(base+'male_lod.glb'),L.loadAsync(base+'female_lod.glb'),L.loadAsync(base+'hair.glb'),
-    tex(`male_d_${ts}.jpg`,true),tex(`male_n_${ts}.jpg`),tex(`female_d_${ts}.jpg`,true),tex(`female_n_${ts}.jpg`),tex('hair1_512.jpg'),tex('hair2_512.jpg')]);
+  // v4: the hero keeps the Quaternius body; pedestrians and the crowd are retargeted CC0 characters (assets/ppl, tools/ppl_build.mjs)
+  L.setMeshoptDecoder(MeshoptDecoder);
+  const pmeta=await (await fetch(base+'ppl/ppl_meta.json')).json(); const LITE_IDS=['bf1','f01','f04','f13','sf2','bm2','bm4','m04','m06','m08'];
+  const ids=Object.keys(pmeta).filter(id=>!P.lite||LITE_IDS.includes(id)||!pmeta[id].rb); // iPhone lite: 10 of 16 bodies (download/memory)
+  const pres=P.ultra?1024:512, pedFile=id=>P.lite?`ppl/${id}_mid.glb`:`ppl/${id}.glb`;
+  const [an,ma,mn,...pp]=await Promise.all([L.loadAsync(base+'anims.glb'),L.loadAsync(base+'male.glb'),tex(`male_n_${ts}.jpg`),
+    ...ids.flatMap(id=>{ const rb=pmeta[id].rb, dres=rb?(P.ultra?2048:1024):pres, nres=rb?(P.ultra?1024:512):pres; // Rocketbox: 3:2 body|head atlas
+      return [L.loadAsync(base+pedFile(id)),L.loadAsync(base+`ppl/${id}_lod.glb`), P.lite?null:tex(`ppl/${id}_d_${dres}.jpg`,true), P.lite?null:tex(`ppl/${id}_n_${nres}.jpg`),
+        P.lite||!rb?null:tex(`ppl/${id}_r_512.jpg`), P.lite||!pmeta[id].alpha?null:tex(`ppl/${id}_a_512.jpg`)]; })]);
   const clips={}; for(const c of an.animations) clips[c.name]=c;
-  const hair={}; ha.scene.traverse(o=>{ if(o.isMesh) hair[o.name]=o.geometry; });
   const prep=(g,lod)=>{ let body=null; const parts={}; g.scene.traverse(o=>{ if(o.isSkinnedMesh){ parts[o.name]=o; if(!body||o.geometry.attributes.position.count>body.geometry.attributes.position.count) body=o; } }); return {scene:g.scene,body,parts}; };
-  const A={clips,hair,male:prep(ma),female:prep(fe),maleLod:prep(mal),femaleLod:prep(fel),tex:{md,mn,fd,fn,h1,h2}};
+  const A={clips,male:prep(ma),tex:{mn},ppl:{ids,meta:pmeta,tex:{}}};
+  ids.forEach((id,i)=>{ const k=i*6; A['p_'+id]=prep(pp[k]); A['p_'+id+'Lod']=prep(pp[k+1]); A.ppl.tex[id]={d:pp[k+2],n:pp[k+3],r:pp[k+4],a:pp[k+5]}; });
   // pelvis height differs slightly from the mannequin the clips were authored on: rescale pelvis translation per body
   A.clipsFor={}; const pelvisH=s=>{ let h=.92; s.scene.traverse(o=>{ if(o.isBone&&o.name==='pelvis') h=o.position.length(); }); return h; };
   const refH=.9187; // UAL mannequin pelvis offset
-  for(const g of ['male','female']){ const k=pelvisH(A[g])/refH; const out={};
+  for(const g of ['male',...ids.map(id=>'p_'+id)]){ const k=pelvisH(A[g])/refH; const out={};
     for(const n in clips){ const c=clips[n].clone(); for(const t of c.tracks) if(t.name==='pelvis.position'){ for(let i=0;i<t.values.length;i++) t.values[i]*=k; } out[n]=c; }
     A.clipsFor[g]=out; }
   return A;

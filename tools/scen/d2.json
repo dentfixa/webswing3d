@@ -1,0 +1,2 @@
+[["(()=>{APP.setTime(1);APP.cam.yaw=0;APP.cam.pitch=.1;APP.step(1/60,40,false);return JSON.stringify(APP.OUT)})()", "/workspace/webswing3d/shots/d2_street.jpg"],
+ ["(()=>{APP.freeCam=true;const h=APP.hero.pos,c=APP.camera;c.fov=60;c.position.set(h.x-14,h.y+9,h.z+25);c.lookAt(h.x-10,h.y+14,h.z-30);c.updateProjectionMatrix();APP.step(1/60,2,false);return 1})()", "/workspace/webswing3d/shots/d2_facade.jpg"]]

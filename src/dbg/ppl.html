@@ -1,0 +1,30 @@
+<!doctype html><html><head><link rel="icon" href="data:,"><meta charset="utf-8"><style>body{margin:0}</style>
+<script type="importmap">{"imports":{"three":"../vendor/three/three.module.js","three/addons/":"../vendor/three/addons/"}}</script></head><body>
+<script type="module">
+// v4 people line-up: retargeted CC0 characters on the UAL skeleton playing UAL clips. ?ids=a,b&clip=Walk_Loop&t=.3&lod=0|1&yaw=&cam=&res=1024
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+const Q=new URLSearchParams(location.search);
+const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true}); r.setSize(innerWidth,innerHeight); document.body.appendChild(r.domElement); r.toneMapping=THREE.NeutralToneMapping; r.shadowMap.enabled=true;
+const sc=new THREE.Scene(); sc.background=new THREE.Color(.62,.7,.8); const pm=new THREE.PMREMGenerator(r); sc.environment=pm.fromScene(new RoomEnvironment(),.04).texture; sc.environmentIntensity=.8;
+const dl=new THREE.DirectionalLight(0xfff0dd,2.6); dl.position.set(-8,14,10); dl.castShadow=true; Object.assign(dl.shadow.camera,{left:-30,right:30,top:20,bottom:-20}); dl.shadow.mapSize.set(2048,2048); sc.add(dl);
+const g=new THREE.Mesh(new THREE.PlaneGeometry(300,300),new THREE.MeshStandardMaterial({color:0x44474c,roughness:.9})); g.rotation.x=-Math.PI/2; g.receiveShadow=true; sc.add(g);
+const L=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), TL=new THREE.TextureLoader();
+const meta=await (await fetch('../assets/ppl/ppl_meta.json')).json();
+const ids=(Q.get('ids')||Object.keys(meta).join(',')).split(','); const lod=Q.get('lod')==='1'?'_lod':''; const res=Q.get('res')||'1024';
+const an=await L.loadAsync('../assets/anims.glb'); const clips={}; for(const c of an.animations) clips[c.name]=c;
+const clipN=(Q.get('clip')||'').split(','); let x=0; const gap=+(Q.get('gap')||.75);
+for(let i=0;i<ids.length;i++){ const id=ids[i];
+  const G=await L.loadAsync(`../assets/ppl/${id}${lod}.glb`); const tex=async (k,rs)=>{ try{ const t=await TL.loadAsync(`../assets/ppl/${id}_${k}_${rs||res}.jpg`); t.flipY=false; if(k==='d') t.colorSpace=THREE.SRGBColorSpace; return t; }catch(e){ return null; } };
+  const nr=res==='2048'?'1024':res; const M=meta[id]||{}; const [d,n,rr,a]=await Promise.all([tex('d'),tex('n',nr),M.rb?tex('r','512'):null,M.alpha?tex('a','512'):null]);
+  G.scene.traverse(o=>{ if(o.isMesh){ o.material= lod? new THREE.MeshStandardMaterial({vertexColors:true,roughness:.75}) : new THREE.MeshStandardMaterial({map:d,normalMap:n,roughness:rr?1:.7,roughnessMap:rr,alphaMap:a,alphaTest:a?.45:0,side:a?THREE.DoubleSide:THREE.FrontSide}); o.castShadow=true; o.frustumCulled=false; } });
+  let pel=null; G.scene.traverse(o=>{ if(o.isBone&&o.name==='pelvis') pel=o; });
+  const cn=clipN[i%clipN.length]; if(cn){ const c=clips[cn].clone(); const k=pel.position.length()/.9187; for(const t of c.tracks) if(t.name==='pelvis.position') for(let j=0;j<t.values.length;j++) t.values[j]*=k;
+    const mx=new THREE.AnimationMixer(G.scene); mx.clipAction(c).play(); mx.update(+(Q.get('t')||.3)*c.duration); }
+  G.scene.position.x=x; x+=gap; G.scene.rotation.y=+(Q.get('yaw')||0); sc.add(G.scene); }
+const cam=new THREE.PerspectiveCamera(+(Q.get('fov')||30),innerWidth/innerHeight,.05,500);
+const xc=(x-gap)/2; const v=(Q.get('cam')||`${xc},1.3,${Math.max(4,x*1.25)},${xc},.95,0`).split(',').map(Number); cam.position.set(v[0],v[1],v[2]); cam.lookAt(v[3],v[4],v[5]);
+r.render(sc,cam); window.DONE=1;
+</script></body></html>

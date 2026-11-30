@@ -3,8 +3,34 @@
 Original web-swinging hero game in a procedural Manhattan-style city. Not affiliated with any existing character.
 
 * Play: `index.html`. Quality tiers: **lite** (phones, auto), **high** (desktop), **ultra** (desktop, auto when a capable GPU is detected — toggle with **G** or the 화질 button; `?q=high|ultra` to force)
-* Options: `?time=0..3` (한낮/오후/골든아워/노을; ultra defaults to 골든아워), `?g=9.81` (gravity, default 15.7 m/s²), `?csm=0`, `?dpr=1`, `?wet=0`, `?hfog=.003`, `?crowd=N`, `?cars=N`
+* Options: `?time=0..3` (한낮/오후/골든아워/노을; ultra defaults to 골든아워), `?g=…` (gravity override; default 9.81 m/s²), `?look=…` (mouse-look rad/px, default 0.0014667), `?csm=0`, `?dpr=1`, `?wet=0`, `?hfog=.003`, `?crowd=N`, `?cars=N`
 * Source: `src/` (ES modules) → `build.sh` copies into `site/`. Everything (city, hero, people, vehicles, textures) is generated in code. three.js r170 (MIT) vendored in `vendor/three`.
+
+## v4: higher-quality free-licence people and vehicles
+### People
+Pedestrians and the crowd are **16 Microsoft Rocketbox adults** (MIT licence: 8 women and 8 men, including business, casual, sports and delivery). They replace the v3 mannequins and the stylised v4a set.
+- **Rig:** each one is retargeted onto the UAL skeleton, so all v3 walks, idles, location hit reactions and wall-glue IK still work.
+- **Textures:** ultra uses a 2304x1536 atlas plus normal, roughness and alpha maps. High uses 1152x768.
+- **Crowd:** a 2.2k-tri vertex-colour LOD in a GPU-skinned crowd.
+- **iPhone lite:** 10 of the 16 bodies, as 6k-tri vertex-colour meshes with no textures.
+
+### Vehicles
+All vehicles are tevy CC0 models (3 LODs, baked vertex-colour PBR with clearcoat):
+- sedan (150k-tri LOD0 on desktop)
+- wagon, hatchback and SUV
+- taxis: Camry-class sedan and RAV4-class crossover with a procedural roof sign (no lettering)
+- EV coupe, minivan, pickup
+- NYPD-style **Explorer-class SUV interceptor**: original white/blue livery, procedural light bar and push bumper, no text or logos
+- delivery van
+- MTA-style bus
+- **closed-cab box truck**: the tow-truck cab with an original aluminium cargo box
+
+### Limits
+These are realistic game-quality assets, not photogrammetry:
+- Rocketbox bodies are about 7–9k tris, with no facial animation.
+- Vehicle interiors are simple.
+- Sources and hashes are in CREDITS.md.
+- The pipeline is in tools/ (rb_get.py, rb_prep.mjs, ppl_build.mjs, veh_build.mjs).
 
 ## v3: rigged hero, hit reactions by location, vertical traversal, rideable vehicles
 ### Hero
@@ -34,9 +60,13 @@ The fall direction follows the shot direction.
 ### Vertical traversal
 - Anchors include roof edges, tower cranes (masts up to 150 m), skybridges at 30–120 m, an elevated rail, rooftop billboards and flagpoles. Swing anchors are searched up to 150 m.
 - **Q = web-zip** to the point you look at:
-  - if it is on a roof edge, you get a perch-and-launch boost with a flip;
-  - otherwise you go into a wall-run.
-- Wall-run and climb: entered on impact or by sprinting into a wall. Vault over the roof edge, or jump off with a backflip.
+  - if the roof edge is within reach (70 m), you are pulled up to it and launched with a flip;
+  - otherwise there is no anchor.
+- (v4b) The old vertical wall-run is **removed**: the hero never runs along or stands on a facade. Hitting a wall without Shift bounces or slides you off.
+- **Shift climb:** hold Shift and move into a wall and the hero climbs it upright, hands and feet on the wall (UI: 벽 오르기). Let go of Shift or move away to drop off; Space pushes off; at the roof edge he mantles over.
+- Gravity is a real 9.81 m/s² with weak air drag (terminal ≈74 m/s); the fall pose follows fall speed.
+- Webs fire 20–50° diagonally left or right of where you look (alternating, angled upward, never behind you), from the hand on that side.
+- Desktop traffic is denser (high 420 moving + 56 parked, ultra 520 + 72); lite unchanged.
 
 ### Vehicles
 - Procedural models at real-world proportions:
@@ -53,7 +83,7 @@ The fall direction follows the shot direction.
 See [CREDITS.md](CREDITS.md). All assets are CC0 (Quaternius) or MIT (three.js); nothing comes from Mixamo or paid sources.
 
 ## Controls
-Desktop: WASD move, **Q = web-zip** (to roof edge / wall), Shift sprint, mouse look (click to lock), hold left mouse / E = swing web, Space = jump / slingshot release (+ somersault), keep the swing button held and tap Space = **chained swings, alternating hands**, W/S while swinging = reel in / pay out, right mouse / F = shoot web at NPC, V = 1st/3rd person, T = time of day, G = quality, R = reset, H = help.
+Desktop: WASD move, **Q = web-zip** (to a roof edge, then launch), Shift sprint / **Shift + into a wall = climb**, mouse look (click to lock), hold left mouse / E = swing web, Space = jump / slingshot release (+ somersault), keep the swing button held and tap Space = **chained swings, alternating hands**, W/S while swinging = reel in / pay out, right mouse / F = shoot web at NPC, V = 1st/3rd person, T = time of day, G = quality, R = reset, H = help.
 Mobile: left joystick, drag to look, 스윙(hold) / 웹 / 점프 buttons (hold 스윙 + tap 점프 = chained swings).
 
 ## Rubber-web swing physics (v2)

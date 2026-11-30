@@ -1,0 +1,2 @@
+[["APP.step(1/60,30,false)", "/workspace/webswing3d/shots/f_iphone_ground.jpg"],
+ ["(()=>{APP.hero.vel&&APP.hero.vel.set(0,6,8);APP.forceSwing=true;APP.step(1/60,80,false);APP.step(1/60,2);return APP.hero.mode})()", "/workspace/webswing3d/shots/f_iphone_swing.jpg"]]

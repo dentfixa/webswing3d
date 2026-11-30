@@ -1,0 +1,24 @@
+ready True 1.4 s {"buildMs":827,"bridges":19,"cranes":6,"billboards":26,"flags":70,"el":1,"frames":80000,"fins":1615,"boxes":7732,"verts":1406880,"waterTowers":1293,"trees":2254,"lamps":1400,"peds":40,"crowd":520,"pedPool":30,"vehicles":296,"lite":false,"quality":"high","gpu":"ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"}
+-> g=9.81 drag=0.0018
+-> climb start y0=1.10 mode=climb y=3.44
+-> climb side mode=climb y=3.47
+/workspace/webswing3d/chk/ws4_climb_side1.jpg 20.8 s
+-> climbing mode=climb y=17.64
+-> climb back view y=17.67 mode=climb
+/workspace/webswing3d/chk/ws4_climb_back1.jpg 15.3 s
+-> release shift from y=17.7 -> mode=air :: g_fit=9.614 over 1.77s; dy=-16.05 vs v0t-g t^2/2=-16.18 (-0.8%) :: t=0.00 vy=-0.16 y=17.67 | t=0.60 vy=-6.03 y=15.79 | t=1.22 vy=-11.99 y=10.22 | t=1.82 vy=-17.63 y=1.31
+-> long fall from 20.6 now y=16.3 vy=-9.1 mode=air
+/workspace/webswing3d/chk/ws4_fall1.jpg 17.5 s
+-> no-shift into wall: mode=ground dy=0.00
+/workspace/webswing3d/chk/ws4_noshift1.jpg 14.9 s
+-> air impact no shift: modes=air,ground
+-> plain jump :: g_fit=9.808 over 1.45s; dy=-0.21 vs v0t-g t^2/2=-0.16 (33.2%) :: t=0.00 vy=7.33 y=1.07 | t=0.50 vy=2.41 y=3.50 | t=1.00 vy=-2.50 y=3.46 | t=1.50 vy=-7.38 y=0.98
+-> attach1 mode=swing anchorYawFromView=20deg elev=66 fwdDist=14.9 ropeArm=R
+/workspace/webswing3d/chk/ws4_aim_chase1.jpg 0.1 s
+-> apex release after 149 frames mode=air :: g_fit=9.655 over 1.93s; dy=-14.63 vs v0t-g t^2/2=-14.72 (-0.6%) :: t=0.00 vy=2.20 y=31.72 | t=0.67 vy=-4.34 y=30.99 | t=1.33 vy=-10.81 y=25.92 | t=1.98 vy=-16.95 y=16.88
+-> attach2 mode=ground yaw=63 elev=84 ropeArm=R
+/workspace/webswing3d/chk/ws4_aim_chase2.jpg 0.1 s
+-> fp mode=ground
+/workspace/webswing3d/chk/ws4_aim_fp1.jpg 45.6 s
+-> ALL MODES SEEN: ground,climb,air,swing wall? false
+

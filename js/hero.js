@@ -1,5 +1,5 @@
 // "웹러너 (WEB RUNNER)" — original suit hero: CC0 Quaternius rigged body + UAL mocap-style clips, procedural suit shader,
-// tension-driven swing IK layered on top of the clip blend tree, elastic web physics, wall-run, web-zip, car riding.
+// tension-driven swing IK layered on top of the clip blend tree, elastic web physics, web-zip to roof edges, car riding (v4b: no wall-run).
 import * as THREE from 'three';
 import { makeChar, partAttr, ik2, rotAxis, wpos } from './rig.js';
 import { addPatch, GLSL_COMMON, clamp, damp } from './util.js';
@@ -93,9 +93,9 @@ export class Hero{
     this.H0=pv.y; ch.root.position.y=-this.H0;
     this.root=new THREE.Object3D(); this.root.add(ch.root); scene.add(this.root); this.mesh=ch.body;
     this.pos=new THREE.Vector3(0,1,0); this.vel=new THREE.Vector3(); this.yaw=0; this.mode='ground';
-    this.G=P.gravity; this.anchor=new THREE.Vector3(); this.L=30; this.reel=0; this.side=1; this.lastSide=1;
+    this.G=P.gravity; this.anchor=new THREE.Vector3(); this.L=30; this.reel=0; this.side=1; this.lastSide=0;
     this.phase=0; this.landT=0; this.shootT=0; this.shootDir=new THREE.Vector3(); this.shootArm=1; this.qRoot=new THREE.Quaternion(); this.airT=0;
-    this.events=[]; this.hand=new THREE.Vector3(); this.headPos=new THREE.Vector3(); this.speed=0; this.ropeArm=1; this.lastLandV=0;
+    this.events=[]; this.hand=new THREE.Vector3(); this.headPos=new THREE.Vector3(); this.speed=0; this.ropeArm=1; this.lastLandV=0; this.grip=1; this.wBoth=0; this.bothT=0; this.hand2=new THREE.Vector3(); this.forceGrip=null;
     this.boxes=[]; this.tension=0; this.stretch=0; this.flipT=9; this.flipDur=.7; this.flipDir=1; this.flipAxis=0; this.attachKick=0; this.prevArm=1; this.swingT=0; this.relBoost=0; this.stretchVel=0;
     this.wallN=new THREE.Vector3(); this.wallBox=-1; this.wallT=0; this.impactT=0; this.zipT=new THREE.Vector3(); this.zipV=0; this.zipRoof=false; this.zipN=new THREE.Vector3(); this.wSwing=0; this.wTuck=0; this.wWall=0;
     this.initAnim();
@@ -129,70 +129,68 @@ export class Hero{
     if(lv>13 && hv>6){ this.trigger('roll'); this.landT=.12; this.vel.x*=.7; this.vel.z*=.7; this.events.push('roll'); } // dive roll keeps momentum
     else if(lv>13){ this.trigger('hland'); this.landT=.45; this.vel.x*=.2; this.vel.z*=.2; this.events.push('heavyland'); } // three-point superhero landing
     else if(lv>4){ this.trigger('land'); this.landT=.16; } }
-  wallOK(w){ const b=this.city.boxes[w.k]; return b && w.n.y===0 && b[4]-(this.pos.y-this.H0)>3.5 && b[4]-b[1]>6; }
-  enterWall(n,k,impact){ if(this.mode==='swing'){ this.mode='air'; } this.mode='wall'; this.wallN.copy(n); this.wallBox=k; this.wallT=0; this.impactT=impact>11?.28:impact>6?.14:0;
-    this.vel.set(0,Math.max(0,this.vel.y*.3),0); this.flipT=9; this.events.push(impact>11?'wallhit':'wall'); }
-  wallPlane(){ const b=this.city.boxes[this.wallBox], n=this.wallN; return n.x>0?b[3]:n.x<0?b[0]:n.z>0?b[5]:b[2]; }
-  stepWall(h,I,mv,mvl){ const p=this.pos, v=this.vel, n=this.wallN, b=this.city.boxes[this.wallBox]; if(!b){ this.mode='air'; return; }
-    const t=new THREE.Vector3(n.z,0,-n.x); // along the facade
-    const climb=this.impactT>0?0:(I.my<-.3?-6:(9+(I.sprint?5:0))*(I.my>.3||mvl<.3?1:.6));
-    const lat=mv.dot(t)*mvl*7;
-    v.x+=(t.x*lat-v.x)*damp(10,h); v.z+=(t.z*lat-v.z)*damp(10,h); v.y+=(climb-v.y)*damp(8,h);
-    p.addScaledVector(v,h);
-    const pl=this.wallPlane(), off=this.H0*.82; if(n.x!==0) p.x=pl+n.x*off; else p.z=pl+n.z*off;
-    // ran off the side of the face
-    const along=n.x!==0?p.z:p.x, lo=n.x!==0?b[2]:b[0], hi=n.x!==0?b[5]:b[3]; if(along<lo-.3||along>hi+.3){ this.mode='air'; this.airT=0; return; }
-    // reached the roof edge: vault over it with a launch boost
-    if(p.y>b[4]-.15){ p.y=b[4]+.25; v.set(-n.x*5.5,8.5,-n.z*5.5); this.mode='air'; this.airT=0; this.flipT=0; this.flipDur=.62; this.flipDir=1; this.flipAxis=0; this.events.push('vault'); return; }
-    const g=this.city.groundY(p.x,p.z); if(p.y-this.H0*.6<g && v.y<0){ p.y=g+this.H0; p.addScaledVector(n,.5); this.mode='ground'; v.set(0,0,0); } }
-  leaveWall(mv,mvl){ const n=this.wallN; this.vel.set(n.x*10+mv.x*mvl*4,8.5,n.z*10+mv.z*mvl*4); this.pos.addScaledVector(n,.3); this.mode='air'; this.airT=0;
-    this.flipT=0; this.flipDur=.72; this.flipDir=-1; this.flipAxis=mvl>.4?(Math.random()<.5?-.5:.5):0; this.events.push('walljump'); }
-  // web-zip: shoot at the facade under the crosshair; perch on its roof edge (or the wall if the roof is too high) and launch
+  // v4b: the old vertical wall-run is gone. Shift (sprint) + moving into a facade = upright free-climb instead: body vertical,
+  // facing the wall, hands and feet planted on it, climbing at ladder speed; at the roof edge he mantles over (ClimbUp clip).
+  // Letting go of Shift or pulling away drops him; jump pushes off. Without Shift a wall only bounces/slides him.
+  climbOK(w){ const b=this.city.boxes[w.k]; return b && w.n.y===0 && b[4]-(this.pos.y-this.H0)>1.4; }
+  climbPlane(){ const b=this.city.boxes[this.climbBox], n=this.climbN; return n.x>0?b[3]:n.x<0?b[0]:n.z>0?b[5]:b[2]; }
+  toWall(q){ const n=this.climbN, pl=this.climbPlane(); if(n.x!==0) q.x=pl; else q.z=pl; return q; }
+  enterClimb(w){ this.mode='climb'; this.climbN=w.n.clone(); this.climbBox=w.k; this.vel.set(0,0,0); this.yaw=Math.atan2(-w.n.x,-w.n.z); this.climbPh=0; this.events.push('climb'); }
+  stepClimb(h,I,mv,mvl){ const p=this.pos, v=this.vel, n=this.climbN, b=this.city.boxes[this.climbBox]; if(!b){ this.mode='air'; this.airT=0; return; }
+    if(I.jump){ v.set(n.x*7,6.5,n.z*7); this.mode='air'; this.airT=0; this.events.push('jump'); I.jump=false; return; }
+    if(!I.sprint || (mvl>.3 && mv.dot(n)>.35)){ v.set(n.x*2.2,0,n.z*2.2); this.mode='air'; this.airT=0; return; }
+    const up= mvl>.2 ? 1.7 : 0; const t=new THREE.Vector3(-n.z,0,n.x); const lat=mvl>.2? mv.dot(t)*1.1 : 0;
+    v.set(t.x*lat,up,t.z*lat); p.addScaledVector(v,h); this.climbPh+=(Math.abs(up)+Math.abs(lat))*h/.55;
+    const pl=this.climbPlane(); if(n.x!==0) p.x=pl+n.x*.42; else p.z=pl+n.z*.42; this.yaw=Math.atan2(-n.x,-n.z);
+    // keep within the facade's width; mantle over the roof edge
+    if(n.x!==0) p.z=clamp(p.z,b[2]+.3,b[5]-.3); else p.x=clamp(p.x,b[0]+.3,b[3]-.3);
+    if(p.y-this.H0>b[4]-.55){ p.y=b[4]+this.H0; p.addScaledVector(n,-.75); v.set(0,0,0); this.mode='ground'; this.onLand(); this.trigger('climb'); this.events.push('mantle'); } }
+  // web-zip: shoot at the facade under the crosshair; pull up to its roof edge and launch (no anchor if the roof is out of reach)
   startZip(dir){ const o=this.pos.clone().add(new THREE.Vector3(0,.6,0)); const d=dir.clone().normalize(); const h=this.city.raycast(o,d,170);
     if(!h||h.normal.y!==0||h.t<3){ this.events.push('noanchor'); return false; }
     const b=this.city.boxes[h.box]; const top=b[4];
     if(top-h.point.y<70){ this.zipRoof=true; this.zipT.copy(h.point).setY(top+this.H0+.1).addScaledVector(h.normal,-.9); this.anchor.copy(h.point).setY(top); }
-    else { this.zipRoof=false; this.zipT.copy(h.point).addScaledVector(h.normal,this.H0*.82); this.anchor.copy(h.point); this.zipN.copy(h.normal); this.zipBox=h.box; }
+    else { this.events.push('noanchor'); return false; }
     this.mode='zip'; this.zipV=Math.max(12,this.vel.length()*.6); this.ropeArm=d.dot(new THREE.Vector3(Math.cos(this.yaw),0,-Math.sin(this.yaw)))>0?-1:1; this.L=this.anchor.distanceTo(this.pos); this.events.push('zip'); return true; }
   stepZip(h){ const p=this.pos, v=this.vel; const d=this.zipT.clone().sub(p); const dist=d.length(); this.zipV=Math.min(46,this.zipV+80*h);
     d.multiplyScalar(1/Math.max(dist,1e-4)); v.copy(d).multiplyScalar(this.zipV); this.L=this.anchor.distanceTo(p);
     if(dist<this.zipV*h+.35){ p.copy(this.zipT);
-      if(this.zipRoof){ const hd=new THREE.Vector3(d.x,0,d.z).normalize(); v.set(hd.x*7.5,10.5,hd.z*7.5); this.mode='air'; this.airT=0; this.flipT=0; this.flipDur=.7; this.flipDir=1; this.flipAxis=Math.random()<.4?.5:0; this.events.push('launch'); }
-      else { this.enterWall(this.zipN,this.zipBox,14); }
+      if(this.zipRoof){ const hd=new THREE.Vector3(d.x,0,d.z).normalize(); v.set(hd.x*7.5,8.3,hd.z*7.5); this.mode='air'; this.airT=0; this.flipT=0; this.flipDur=.7; this.flipDir=1; this.flipAxis=Math.random()<.4?.5:0; this.events.push('launch'); }
       return; }
     p.addScaledVector(v,h); }
+  // v4b aim: the web goes diagonally forward-left or forward-right of where the player looks (about 20-55 deg off the view,
+  // alternating sides like a classic swing, rising 25-65 deg). Points behind the hero / camera are never picked.
   findAnchor(fwd){
-    const o=this.pos.clone().add(new THREE.Vector3(0,.6,0)); let best=null, bs=-1e9;
-    const baseYaw=Math.atan2(fwd.x,fwd.z);
-    const yaws=[0,.2,-.2,.35,-.35,.5,-.5,.7,-.7,1.05,-1.05], els=[.5,.62,.75,.88,1.0,1.15,1.3,1.45];
-    const d=new THREE.Vector3();
-    for(const yo of yaws)for(const el of els){
-      const yw=baseYaw+yo; d.set(Math.sin(yw)*Math.cos(el),Math.sin(el),Math.cos(yw)*Math.cos(el));
+    const o=this.pos.clone().add(new THREE.Vector3(0,.6,0));
+    const baseYaw=Math.atan2(fwd.x,fwd.z); const pref=-(this.lastSide||1);
+    const offs=[.35,.5,.62,.75,.87], els=[.45,.58,.72,.86,1.0,1.15];
+    const d=new THREE.Vector3(); const B={}, S={};
+    for(const side of [pref,-pref]){ B[side]=null; S[side]=-1e9; for(const yo of offs) for(const el of els){
+      const yw=baseYaw+side*yo; d.set(Math.sin(yw)*Math.cos(el),Math.sin(el),Math.cos(yw)*Math.cos(el));
       const h=this.city.raycast(o,d,150); if(!h)continue; if(h.point.y<this.pos.y+5)continue; if(h.t<9)continue;
-      const side=Math.sign(yo)||0;
-      // prefer anchors ahead along the travel line (street facades), not diagonally into the next block
-      const rx=h.point.x-this.pos.x, rz=h.point.z-this.pos.z; const fwdD=rx*fwd.x+rz*fwd.z, lat=Math.abs(rx*fwd.z-rz*fwd.x);
-      const bb=this.city.boxes[h.box]; const edge=bb&&bb[4]-h.point.y<5?3.5:0; const ideal=clamp(38+this.pos.y*.25,38,70);
-      let sc=-Math.abs(h.t-ideal)*.4+(h.point.y-this.pos.y)*.15+edge-Math.abs(yo)*3-Math.abs(el-.95)*6+(side&&side!==this.lastSide?3:0)
-        -Math.max(0,lat-13)*1.4-Math.max(0,12-fwdD)*.8;
-      if(sc>bs){bs=sc;best=h;best.side=side;}
-    }
-    return best;
+      const rx=h.point.x-this.pos.x, rz=h.point.z-this.pos.z; const fwdD=rx*fwd.x+rz*fwd.z; if(fwdD<6) continue; // must be ahead
+      const bb=this.city.boxes[h.box]; const edge=bb&&bb[4]-h.point.y<5?3:0; const ideal=clamp(38+this.pos.y*.25,38,70);
+      const sc=-Math.abs(h.t-ideal)*.35+(h.point.y-this.pos.y)*.12+edge-Math.abs(yo-.55)*7-Math.abs(el-.8)*5+Math.min(fwdD,40)*.08;
+      if(sc>S[side]){S[side]=sc;B[side]={point:h.point.clone(),normal:h.normal.clone(),box:h.box,t:h.t,side};} // raycast reuses its result object -> copy
+    } }
+    // alternate left/right: take the preferred (other-than-last) side unless it is clearly worse; first web = best side
+    if(!this.lastSide) return S[pref]>=S[-pref]?B[pref]:B[-pref];
+    return B[pref]&&S[pref]>S[-pref]-12?B[pref]:(B[-pref]||B[pref]);
   }
   attach(fwd,chained){
     const h=this.findAnchor(fwd); if(!h){this.events.push('noanchor');return false;}
     const RP=this.P.rope;
     this.anchor.copy(h.point).addScaledVector(h.normal,.05);
-    const dist=this.anchor.distanceTo(this.pos); this.lastSide=h.side||-this.lastSide;
+    const dist=this.anchor.distanceTo(this.pos); this.lastSide=h.side||-this.lastSide; this.attachDist=dist;
     // rubber web: rest length shorter than the gap -> it is pre-stretched the instant it sticks and yanks him (attach bounce)
     // keep the bottom of the (stretched) arc above the street, but never pre-stretch beyond ~34%
     const clear=(this.anchor.y-3.5)/1.3, minL=dist/1.34;
     this.L=clamp(Math.min(dist*(1-RP.pre),clear),Math.min(minL,dist*.95),1e9); this.L=Math.max(5,this.L);
     this.Lgoal=Math.max(5,Math.max(minL*.9,Math.min(dist*(this.mode==='ground'?.58:.86),clear)));
-    const tr=this.vel.lengthSq()>4?this.vel.clone():fwd.clone(); tr.y=0; tr.normalize();
+    const tr=fwd.clone(); tr.y=0; tr.normalize();
     const to=this.anchor.clone().sub(this.pos); const right=new THREE.Vector3().crossVectors(tr,UP);
     this.ropeArm=to.dot(right)>0?-1:1; // -1 => right arm (bones on -x side)
-    if(chained && this.ropeArm===this.prevArm) this.ropeArm=-this.ropeArm; // alternate hands on chained swings
+    // the rope always leaves the hand on the anchor's side (sides alternate in findAnchor), so it never crosses behind the body
     this.prevArm=this.ropeArm;
     if(this.mode==='ground'){ this.vel.y+=6.5; this.reel=.7; } else this.reel=.3;
     this.swingDir=new THREE.Vector3(fwd.x,0,fwd.z).normalize();
@@ -221,7 +219,7 @@ export class Hero{
         if(mi===4) mi=pen[0]<pen[1]?0:1;
         const n=new THREE.Vector3(mi===0?-1:mi===1?1:0,0,mi===2?-1:mi===3?1:0);
         p.addScaledVector(n,pen[mi]+.001); const vn=this.vel.dot(n); this.preVn=Math.min(this.preVn,vn); hitWall={n,k};
-        if(vn<0 && this.mode!=='wall'){ this.vel.addScaledVector(n,-vn*1.15); this.vel.multiplyScalar(.92); }
+        if(vn<0){ this.vel.addScaledVector(n,-vn*1.15); this.vel.multiplyScalar(.92); }
       }}
     return hitWall;
   }
@@ -231,11 +229,10 @@ export class Hero{
     const mv=new THREE.Vector3().addScaledVector(fwd,I.my).addScaledVector(right,I.mx); const mvl=Math.min(1,mv.length()); if(mvl>1e-3)mv.normalize();
     // chained swings: keep the swing button held, tap jump to fling off -> the other hand fires the next web on the way down
     if(I.swing && this.swingLock && this.mode==='air' && this.chainArm && this.airT>this.P.rope.chain && this.vel.y<3){ this.swingLock=false; this.chainNext=true; }
-    if(I.swing && this.mode!=='swing' && !this.swingLock){ const ok=this.attach(this.mode==='ground'?fwd:(this.vel.lengthSq()>25?this.vel.clone().setY(0).normalize().lerp(fwd,.5).normalize():fwd),this.chainNext); this.chainNext=false; this.chainArm=false; if(!ok) this.swingLock=true; }
+    if(I.swing && this.mode!=='swing' && !this.swingLock){ const vh=this.vel.clone().setY(0); const aim=(this.mode!=='ground'&&vh.lengthSq()>25&&vh.normalize().dot(fwd)>.3)?fwd.clone().lerp(vh,.25).normalize():fwd; const ok=this.attach(aim,this.chainNext); this.chainNext=false; this.chainArm=false; if(!ok) this.swingLock=true; }
     if(!I.swing){ this.swingLock=false; if(this.mode==='swing') this.release(false); }
     if(I.zip && this.mode!=='zip') this.startZip(I.zipDir||fwd);
-    if(I.jump && this.mode==='wall'){ this.leaveWall(mv,mvl); I.jump=false; }
-    if(I.jump){ if(this.mode==='ground'&&this.landT<=0){ this.trigger('jumpS'); this.vel.y=I.sprint?11:9.5; if(this.ride){ this.vel.x+=this.lastRideVel.x; this.vel.z+=this.lastRideVel.z; } this.mode='air'; this.airT=0; this.events.push('jump'); } else if(this.mode==='swing'){ this.release(true); this.swingLock=true; this.chainArm=true; } }
+    if(I.jump){ if(this.mode==='ground'&&this.landT<=0){ this.trigger('jumpS'); this.vel.y=I.sprint?8.7:7.5; /* same apex as before at g=15.7 */ if(this.ride){ this.vel.x+=this.lastRideVel.x; this.vel.z+=this.lastRideVel.z; } this.mode='air'; this.airT=0; this.events.push('jump'); } else if(this.mode==='swing'){ this.release(true); this.swingLock=true; this.chainArm=true; } }
     // vehicles near the hero (OBB colliders) + riding: carry the hero with the car he stands on
     this.nearVeh.length=0; const VS=this.vehSrc&&this.vehSrc.vehicles;
     if(VS) for(const v of VS){ const dx=v.root.position.x-this.pos.x, dz=v.root.position.z-this.pos.z; if(dx*dx+dz*dz<225 && this.pos.y<v.root.position.y+v.T.H+12) this.nearVeh.push(v); }
@@ -247,7 +244,8 @@ export class Hero{
     const n=4, h=dt/n;
     for(let s=0;s<n;s++){
       const p=this.pos, v=this.vel;
-      if(this.mode==='wall'||this.mode==='zip'){ if(this.mode==='wall') this.stepWall(h,I,mv,mvl); else this.stepZip(h); if(this.mode==='wall'||this.mode==='zip') continue; }
+      if(this.mode==='zip'){ this.stepZip(h); if(this.mode==='zip') continue; }
+      if(this.mode==='climb'){ this.stepClimb(h,I,mv,mvl); if(this.mode==='climb') continue; }
       if(this.mode==='ground'){
         const sp=(I.sprint?13:6.5)*mvl; const tx=mv.x*sp, tz=mv.z*sp; const k=damp(this.landT>0?2:9,h);
         v.x+=(tx-v.x)*k; v.z+=(tz-v.z)*k; v.y=0;
@@ -257,7 +255,7 @@ export class Hero{
       } else {
         v.y-=this.G*h;
         const sp=v.length(); v.addScaledVector(v,-this.P.drag*sp*h);
-        const ac=this.mode==='swing'?4:7; v.addScaledVector(mv,ac*mvl*h);
+        const ac=this.mode==='swing'?4+1.2*this.wBoth:7; v.addScaledVector(mv,ac*mvl*h);
         p.addScaledVector(v,h);
         if(this.mode==='swing'){
           const RP=this.P.rope;
@@ -267,7 +265,7 @@ export class Hero{
           const d=p.clone().sub(this.anchor); const len=d.length(); d.multiplyScalar(1/Math.max(len,1e-4));
           const st=len-this.L;
           // Hooke spring-damper rubber rope (pulls only). k scales 1/L like a real elastic cord (EA/L).
-          const k=RP.K/this.L, c=2*RP.zeta*Math.sqrt(k); const vr=v.dot(d);
+          const k=RP.K*(1+.12*this.wBoth)/this.L, c=2*RP.zeta*(1+.15*this.wBoth)*Math.sqrt(k); const vr=v.dot(d);
           let a=0; if(st>0){ a=k*st+c*vr; if(a<0) a=0; v.addScaledVector(d,-a*h);
             // keep the swing plane running down the street: cancel part of the rope's sideways (horizontal, across-travel) pull
             const sd=this.swingDir; if(sd){ const lx=-sd.z, lz=sd.x; const cl=-(d.x*lx+d.z*lz)*a; const kk=this.P.rope.lat; v.x-=lx*cl*kk*h; v.z-=lz*cl*kk*h; } }
@@ -290,10 +288,21 @@ export class Hero{
       }
       this.onRoof=false; const w=this.collide(); if(this.nearVeh.length){ const vh=this.collideVehicles(); if(vh&&this.mode!=='ground') this.events.push('vehbump'); }
       if(this.onRoof && (this.mode==='air'||this.mode==='zip')){ this.mode='ground'; this.onLand(); this.events.push('land'); }
-      if(w && (this.mode==='air'||this.mode==='swing') && this.preVn<-4.5 && this.wallOK(w)) this.enterWall(w.n,w.k,-this.preVn);
-      else if(w && this.mode==='ground' && I.sprint && mvl>.5 && mv.dot(w.n)<-.6 && this.wallOK(w)) this.enterWall(w.n,w.k,0);
+      // hitting a facade bounces/slides off (collide() reflects the velocity); it never sticks
+      if(w && (this.mode==='ground'||this.mode==='air') && I.sprint && mvl>.3 && mv.dot(w.n)<-.5 && this.climbOK(w)) this.enterClimb(w);
+      else if(w && (this.mode==='air'||this.mode==='swing') && this.preVn<-6) { this.events.push('wallhit'); this.impactT=.2; }
       if(w && this.mode==='swing' && this.vel.length()<3 && this.pos.y<this.anchor.y-2){} 
     }
+    // grip: one hand (alternating L/R with the anchor side) or both hands on the same line.
+    // both: hard yank right after a long attach, a very taut pull (>5.3 g for .12 s), a big stretch >30% (slingshot), holding W to pump/reel,
+    // or the player holds C. Back to one hand once the load is easy again for .6 s (hysteresis, no flicker).
+    if(this.mode==='swing'){ const g=this.G; const hard=this.tension>5.3*g||this.stretch>.3||(this.reel>0&&this.attachDist>45)||I.my>.5; // thresholds ~ p90 of a normal swing
+      this.bothT=hard?Math.min(this.bothT+dt,.3):Math.max(this.bothT-dt*.5,0); // enter after .12 s of hard load, leave ~.6 s after it eases
+      let both=this.grip===2?(this.bothT>0||I.grip2):(this.bothT>=.12||I.grip2);
+      if(this.forceGrip!=null) both=this.forceGrip===2;
+      const want=both?2:this.ropeArm; if(want===2&&this.grip!==2) this.events.push('grip2'); this.grip=want;
+      if(this.forceGrip===1||this.forceGrip===-1) this.ropeArm=this.forceGrip;
+      this.wBoth+=((this.grip===2?1:0)-this.wBoth)*damp(9,dt); } else { this.grip=this.ropeArm; this.wBoth*=Math.exp(-10*dt); this.bothT=0; }
     if(this.mode==='swing'){ const sv=(this.stretch-(this.stretchPrev||0))/Math.max(dt,1e-4); if(this.stretchVel>0&&sv<=0&&this.stretch>.1) this.events.push('bounce'); this.stretchVel=sv; this.stretchPrev=this.stretch; this.swingT+=dt; } else { this.tension*=Math.exp(-8*dt); this.stretch=0; }
     // record the hero's spot in the car's frame so next frame he moves with it
     if(this.mode==='ground' && this.groundVeh){ const v=this.groundVeh, y=v.root.rotation.y, c=Math.cos(y), sn=Math.sin(y), dx=this.pos.x-v.root.position.x, dz=this.pos.z-v.root.position.z;
@@ -311,7 +320,7 @@ export class Hero{
     const v=this.vel; const hs=Math.hypot(v.x,v.z); const B=this.B;
     // facing
     if(this.mode==='ground'){ if(hs>.5){ const ty=Math.atan2(v.x,v.z); this.yaw=lerpAng(this.yaw,ty,damp(12,dt)); } }
-    else if(hs>1 && this.mode!=='wall') this.yaw=lerpAng(this.yaw,Math.atan2(v.x,v.z),damp(5,dt));
+    else if(hs>1) this.yaw=lerpAng(this.yaw,Math.atan2(v.x,v.z),damp(5,dt));
     if(this.fp && this.mode!=='swing' && this.fpYaw!==undefined) this.yaw=this.fpYaw;
     const target=new THREE.Quaternion();
     if(this.mode==='swing'||this.mode==='zip'){
@@ -319,13 +328,11 @@ export class Hero{
       const up=this.anchor.clone().sub(this.pos).normalize(); const tk=this.mode==='zip'?1:clamp(this.tension/30,0,1); const upB=UP.clone().lerp(up,this.mode==='zip'?.35:.72+.25*tk).normalize();
       let f=v.clone(); f.addScaledVector(upB,-f.dot(upB)); if(f.lengthSq()<1e-4) f.set(Math.sin(this.yaw),0,Math.cos(this.yaw)); f.normalize();
       const x=new THREE.Vector3().crossVectors(upB,f).normalize(); target.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,upB,f));
-    } else if(this.mode==='wall'){ // feet on the facade, head up: body up = wall normal, forward = world up (or down when sliding)
-      const n=this.wallN, f=v.y<-1?UP.clone().negate():UP.clone(); const x=new THREE.Vector3().crossVectors(n,f).normalize(); target.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,n,f));
     } else {
       const lean= this.mode==='ground'? clamp(hs/13,0,1)*.16 : clamp(-v.y/30,-.3,.5);
       target.setFromEuler(new THREE.Euler(lean,this.yaw,0,'YXZ'));
     }
-    this.qRoot.slerp(target,damp(this.mode==='swing'?7:this.mode==='wall'?14:12,dt));
+    this.qRoot.slerp(target,damp(this.mode==='swing'?7:12,dt));
     this.root.quaternion.copy(this.qRoot); this.root.position.copy(this.pos);
     // release somersault / twist (on top of the smoothed orientation so the 360° isn't slerped away)
     const fk=this.mode==='air'&&this.flipT<this.flipDur? this.flipT/this.flipDur : -1;
@@ -341,10 +348,9 @@ export class Hero{
         for(const k of ['walk','jog','sprint']) A[k].time=this.phase*A[k].getClip().duration; }
       if(this.onCar && hs<.35 && !sh){ T.idle=.4; T.crouch=.6; } // surfing a moving car: low, wide stance
     } else if(this.mode==='air'){
-      if(sh==='jumpS'&&this.airT<.4) T.jumpS=1; else if(v.y<-7) { T.fall=1; } else T.air=1;
-    } else if(this.mode==='wall'){
-      if(this.impactT>0) T.crouch=1; else { T.sprint=1; this.phase=(this.phase+dt*Math.abs(v.y)/3.2)%1; A.sprint.time=this.phase*A.sprint.getClip().duration; }
-    } else { T.air=1; } // swing / zip base pose; IK layer does the rest
+      if(sh==='jumpS'&&this.airT<.4) T.jumpS=1; else if(v.y<-2){ const k=clamp((-v.y-2)/12,0,1); T.fall=k; T.air=1-k; A.fall.timeScale=.7+clamp(-v.y/20,0,1.6); } else T.air=1; // fall pose ramps in with the growing fall speed
+    } else if(this.mode==='climb'){ T.idle=1; } // upright; hands/feet placed on the facade by IK below
+    else { T.air=1; } // swing / zip base pose; IK layer does the rest
     const kb=damp(this.mode==='swing'?8:11,dt); for(const k in A){ this.w[k]+=((T[k]||0)-this.w[k])*kb; A[k].setEffectiveWeight(this.w[k]); }
     this.ch.mixer.update(dt);
     this.root.updateMatrixWorld(true);
@@ -375,7 +381,15 @@ export class Hero{
       const shp=wpos(ra[0],new THREE.Vector3()); const pull=clamp(.12+(this.tension-this.G)/50+(this.reel>0?.3:0),0,.6);
       ik2(ra[0],ra[1],ra[2],shp.clone().add(this.anchor.clone().sub(shp).normalize().multiplyScalar(.56*(1-.38*pull))),Lv(0,-.5,-1),w);
       const fs=-lead, shf=wpos(fa[0],new THREE.Vector3());
-      ik2(fa[0],fa[1],fa[2],shf.clone().add(Lv(fs*.42,-.12+.34*sp-.3*tuck+.1*Math.sin(t*2.7),-.22*sp+.25*tuck+.08*Math.sin(t*1.9)).normalize().multiplyScalar(.5)),Lv(0,-1,-.4),w);
+      const freeT=shf.clone().add(Lv(fs*.42,-.12+.34*sp-.3*tuck+.1*Math.sin(t*2.7),-.22*sp+.25*tuck+.08*Math.sin(t*1.9)).normalize().multiplyScalar(.5));
+      const wb=this.wBoth;
+      if(wb>.01){ // two hands on one line: the lead hand on top, the other hand just below on the same rope, centred in front of the chest
+        const mid=shp.clone().add(shf).multiplyScalar(.5); const rd2=this.anchor.clone().sub(mid).normalize();
+        const gp=mid.clone().addScaledVector(rd2,.5*(1-.3*pull)); const top=gp.clone().addScaledVector(rd2,.07), low=gp.clone().addScaledVector(rd2,-.07);
+        const leadT=shp.clone().add(this.anchor.clone().sub(shp).normalize().multiplyScalar(.56*(1-.38*pull)));
+        ik2(ra[0],ra[1],ra[2],leadT.lerp(top,wb),Lv(lead*.3,-.6,-1),w);
+        ik2(fa[0],fa[1],fa[2],freeT.lerp(low,wb),Lv(fs*.3,-.6,-1),w);
+      } else ik2(fa[0],fa[1],fa[2],freeT,Lv(0,-1,-.4),w);
       if(this.attachKick>0){ for(const b of [B.spine_02,B.spine_03]) rotAxis(b,X,.22*this.attachKick); }
     }
     if(this.wTuck>.02){ const w=this.wTuck; // tight tuck during somersaults: knees to chest, hands grab the shins
@@ -387,11 +401,18 @@ export class Hero{
     if(this.mode==='zip'){ const ra=[B.upperarm_r,B.lowerarm_r,B.hand_r], la=[B.upperarm_l,B.lowerarm_l,B.hand_l]; const d=this.anchor.clone().sub(this.pos).normalize();
       for(const a of [ra,la]){ const s0=wpos(a[0],new THREE.Vector3()); ik2(a[0],a[1],a[2],s0.add(d.clone().multiplyScalar(.5)),Lv(0,-1,-.3),1); }
       for(const sd of [1,-1]){ const th=sd>0?B.thigh_l:B.thigh_r; ik2(th,sd>0?B.calf_l:B.calf_r,sd>0?B.foot_l:B.foot_r,wpos(th,new THREE.Vector3()).add(Lv(sd*.1,-.7,sd>0?.2:-.25)),Lv(0,0,1),1); } }
-    if(this.mode==='wall' && this.impactT>0){ const k=clamp(this.impactT/.28,0,1); for(const b of [B.spine_02,B.spine_03]) rotAxis(b,X,.35*k); }
+    if(this.mode==='climb'){ const n=this.climbN, ph=this.climbPh*Math.PI; // alternate: left hand + right foot, then right hand + left foot
+      for(const sd of [1,-1]){ const a=sd>0?[B.upperarm_l,B.lowerarm_l,B.hand_l]:[B.upperarm_r,B.lowerarm_r,B.hand_r]; const s0=wpos(a[0],new THREE.Vector3());
+        const reach=.32+.2*Math.sin(ph+(sd>0?0:Math.PI)); const ht=s0.clone().add(Lv(sd*.2,reach,0)); this.toWall(ht).addScaledVector(n,.06);
+        ik2(a[0],a[1],a[2],ht,Lv(sd*.6,-1,-.2),1);
+        const th=sd>0?B.thigh_l:B.thigh_r, ca=sd>0?B.calf_l:B.calf_r, ft=sd>0?B.foot_l:B.foot_r; const h0=wpos(th,new THREE.Vector3());
+        const lift=.18+.16*Math.sin(ph+(sd>0?Math.PI:0)); const fp=h0.clone().add(Lv(sd*.14,-.86+lift,0)); this.toWall(fp).addScaledVector(n,.1);
+        ik2(th,ca,ft,fp,Lv(0,.2,1),1); }
+      rotAxis(B.neck_01,X,-.25); }
     // shooting arm aims at the target
     if(this.shootT>0){ const k=clamp(this.shootT/.1,0,1); const a=this.shootArm>0?[B.upperarm_l,B.lowerarm_l,B.hand_l]:[B.upperarm_r,B.lowerarm_r,B.hand_r];
       const s0=wpos(a[0],new THREE.Vector3()); ik2(a[0],a[1],a[2],s0.add(this.shootDir.clone().multiplyScalar(.6)),Lv(0,-1,-.2),k); }
-    this.handWorld(this.mode==='swing'||this.mode==='zip'?this.ropeArm:this.shootArm,this.hand);
+    this.handWorld(this.mode==='swing'||this.mode==='zip'?this.ropeArm:this.shootArm,this.hand); this.handWorld(-this.ropeArm,this.hand2); // rope leaves the lead hand; in a two-hand grip the other hand holds just below it
     wpos(B.Head,this.headPos);
   }
   shoulderWorld(side){ return wpos(side>0?this.B.upperarm_l:this.B.upperarm_r,new THREE.Vector3()); }

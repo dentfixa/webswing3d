@@ -1,0 +1,3 @@
+[["(()=>{APP.setTime(1);APP.cam.yaw=Math.PI*0.5;APP.cam.pitch=.12;APP.step(1/60,40,false);return JSON.stringify(APP.OUT)})()", "/workspace/webswing3d/shots/d1_street.jpg"],
+ ["(()=>{APP.freeCam=true;const h=APP.hero.pos,c=APP.camera;c.fov=35;c.position.set(h.x+1.2,h.y+.5,h.z-2.6);c.lookAt(h.x,h.y+.2,h.z);c.updateProjectionMatrix();APP.hero.yaw=Math.PI*0.95;APP.step(1/60,20,false);return 1})()", "/workspace/webswing3d/shots/d1_hero.jpg"],
+ ["(()=>{const c=APP.camera;c.fov=55;c.position.set(250,180,300);c.lookAt(0,30,0);c.updateProjectionMatrix();APP.step(1/60,2,false);return 1})()", "/workspace/webswing3d/shots/d1_air.jpg"]]

@@ -1,0 +1,3 @@
+[["APP.step(1/60,40)", "/workspace/webswing3d/shots/t2.jpg"],
+ ["(()=>{APP.cam.yaw=2.3;APP.cam.pitch=.25;APP.step(1/60,30);return APP.sky.state.horizon.toArray()})()", "/workspace/webswing3d/shots/t3.jpg"],
+ ["(()=>{APP.setTime(3);APP.cam.yaw=-1.2;APP.cam.pitch=.15;APP.step(1/60,5);return 1})()", "/workspace/webswing3d/shots/t4.jpg"]]

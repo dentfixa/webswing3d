@@ -1,0 +1,1 @@
+[["(()=>{APP.sim(1/60,90);APP.step(1/60,2,true);return JSON.stringify(APP.npcs.stats())+' '+APP.hero.mode})()","/workspace/webswing3d/shots/v3/iphone_lite_ground.jpg"]]

@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0}</style>
+<!doctype html><html><head><link rel="icon" href="data:,"><meta charset="utf-8"><style>body{margin:0}</style>
 <script type="importmap">{"imports":{"three":"../vendor/three/three.module.js","three/addons/":"../vendor/three/addons/"}}</script></head><body>
 <script type="module">
 import * as THREE from 'three';
@@ -13,7 +13,7 @@ const lod=+(Q.get('lod')||0); const P={lite:lod===2&&!Q.get('ultra'),ultra:lod==
 const VM=await loadVehicleModels(P); VM.lods=[lod];
 const mats=makeVehicleMaterials({value:+(Q.get('ft')||.05)});
 const types=(Q.get('types')||'sedan,wagon,hatch,taxi,suv,police,van,truck,bus').split(',');
-const cols={sedan:'#7d1218',wagon:'#5c6166',hatch:'#22355f',taxi:Q.get('taxi')||'#eda634',suv:'#141517',police:'#fff',van:'#eceeee',truck:'#eceeee',bus:Q.get('bus')||'#fff'};
+const cols={sedan:'#7d1218',wagon:'#5c6166',hatch:'#22355f',taxi:Q.get('taxi')||'#eda634',taxi2:'#eda634',ev:'#9aa3ab',minivan:'#c9ccd0',pickup:'#2b3f5a',suv:'#141517',police:'#fff',van:'#eceeee',truck:'#eceeee',bus:Q.get('bus')||'#fff'};
 const caps={}; for(const t of types) caps[t]=1; const pool=makeVehiclePools(sc,VM,mats,caps,{lite:false});
 pool.begin(); let x=0; const yaw=+(Q.get('yaw')||.6); const gap=+(Q.get('gap')||1.4);
 for(const t of types){ const m=VM.meta[t][0]; x+=m.W/2+gap/2; const M=new THREE.Matrix4().compose(new THREE.Vector3(x,0,0),new THREE.Quaternion().setFromEuler(new THREE.Euler(0,yaw,0)),new THREE.Vector3(1,1,1));

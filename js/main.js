@@ -29,9 +29,9 @@ let stored=null; try{ stored=localStorage.getItem('ws_quality'); }catch(e){}
 const QUAL= LITE?'lite' : (Q.get('q')||stored||(STRONG?'ultra':'high'));
 const ULTRA=QUAL==='ultra';
 const P= LITE? {lite:true,NA:6,NS:12,coreA:[1,4],coreS:[2,9],parks:['2,5'],mid:[0,-40],down:[0,260],hq:false,csm:false,shadowSize:1024,shadowBox:85,fog:.0016,
-   peds:14,pedPool:12,crowd:160,cars:64,parked:14,pedVariants:5,maxTrees:420,maxLamps:260,msaa:0,bloom:false,dpr:Math.min(devicePixelRatio,2),maxWallSplats:24,maxFrames:9000,drag:.0018,gravity:+(Q.get('g')||15.7),far:1400}
+   peds:14,pedPool:12,crowd:160,cars:64,parked:14,pedVariants:5,maxTrees:420,maxLamps:260,msaa:0,bloom:false,dpr:Math.min(devicePixelRatio,2),maxWallSplats:24,maxFrames:9000,drag:.0018,gravity:+(Q.get('g')||9.81),far:1400}
  : {lite:false,NA:10,NS:22,coreA:[2,7],coreS:[6,16],parks:['4,10'],mid:[0,-120],down:[60,560],hq:true,csm:true,shadowSize:ULTRA?4096:2048,cascades:ULTRA?4:3,shadowFar:ULTRA?900:650,fog:.00052,
-   peds:40,pedPool:30,crowd:ULTRA?720:520,cars:ULTRA?300:260,parked:ULTRA?44:36,pedVariants:10,maxTrees:2400,maxLamps:1400,msaa:4,bloom:true,dpr:Math.min(devicePixelRatio,2),maxWallSplats:60,maxFrames:80000,ao:true,drag:.0018,gravity:+(Q.get('g')||15.7),far:3200,
+   peds:40,pedPool:30,crowd:ULTRA?720:520,cars:ULTRA?520:420,parked:ULTRA?72:56,pedVariants:10,maxTrees:2400,maxLamps:1400,msaa:4,bloom:true,dpr:Math.min(devicePixelRatio,2),maxWallSplats:60,maxFrames:80000,ao:true,drag:.0018,gravity:+(Q.get('g')||9.81),far:3200,
    ultra:ULTRA,wet:ULTRA,shafts:ULTRA,grain:ULTRA,smaa:ULTRA};
 P.quality=QUAL; P.gpu=GPU;
 if(Q.has('crowd')) P.crowd=+Q.get('crowd'); if(Q.has('cars')) P.cars=+Q.get('cars');
@@ -95,7 +95,9 @@ cv.addEventListener('mousedown',e=>{ if(TOUCH)return; if(document.pointerLockEle
   if(e.button===0) mouseSwing=true; if(e.button===2) shootReq=true; });
 addEventListener('mouseup',e=>{ if(e.button===0) mouseSwing=false; });
 cv.addEventListener('contextmenu',e=>e.preventDefault());
-addEventListener('mousemove',e=>{ if(document.pointerLockElement===cv){ cam.yaw-=e.movementX*.0022; cam.pitch=clamp(cam.pitch-e.movementY*.0022,-1.35,1.2); cam.lastLook=performance.now(); }});
+// mouse-look rad/px, shared by chase + FPS. v4 (t26u): 2/3 of the old .0022 -> .0014667; ?look=<rad/px> overrides
+const MOUSE_LOOK=Q.has('look')?+Q.get('look'):.0022*2/3;
+addEventListener('mousemove',e=>{ if(document.pointerLockElement===cv){ cam.yaw-=e.movementX*MOUSE_LOOK; cam.pitch=clamp(cam.pitch-e.movementY*MOUSE_LOOK,-1.35,1.2); cam.lastLook=performance.now(); }});
 // touch: joystick + look-drag + buttons
 const joy=document.getElementById('joy'), knob=document.getElementById('knob'); let joyId=null, joyC=[0,0], lookId=null, lookP=[0,0];
 const J={x:0,y:0};
@@ -195,6 +197,7 @@ function frame(dt,render=true){
   I.my=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)+J.y;
   I.sprint=!!(keys.ShiftLeft||keys.ShiftRight)||Math.hypot(J.x,J.y)>.92;
   I.swing=!!keys.KeyE||mouseSwing||touchSwing||!!window.APP.forceSwing;
+  I.grip2=!!keys.KeyC||(mouseSwing&&!!keys.KeyE); // hold C (or E on top of the mouse swing) = both hands on the rope
   if(cam.mode==='fp') hero.fpYaw=Math.atan2(-Math.sin(cam.yaw),-Math.cos(cam.yaw));
   I.zip=zipReq||!!window.APP.forceZip; zipReq=false; window.APP.forceZip=false; if(I.zip){ I.zipDir=camera.getWorldDirection(new THREE.Vector3()); if(I.zipDir.y<.05) I.zipDir.y=Math.max(I.zipDir.y,.12); I.zipDir.normalize(); }
   hero.update(dt,I,cam.yaw); I.jump=false; I.zip=false;
@@ -204,7 +207,7 @@ function frame(dt,render=true){
     else if(ev==='snap'){ cam.shake=Math.max(cam.shake,1); }
     else if(ev==='release'){ cam.punch+=4+hero.relBoost*.7; cam.shake=Math.max(cam.shake,.35); }
     else if(ev==='wallhit'||ev==='heavyland'){ cam.shake=Math.max(cam.shake,.9); cam.punch+=3; }
-    else if(ev==='launch'||ev==='vault'||ev==='walljump'){ cam.punch+=6; cam.shake=Math.max(cam.shake,.4); }
+    else if(ev==='launch'||ev==='vault'){ cam.punch+=6; cam.shake=Math.max(cam.shake,.4); }
     else if(ev==='zip'){ cam.punch+=5; }
     else if(ev==='carland'){ cam.shake=Math.max(cam.shake,.3); } }
   if(hero.mode==='swing'||hero.mode==='zip'){ if(!web.ropeState.on) web.ropeAttach(hero.hand,hero.anchor,hero.L-.6); web.ropeState.len=Math.max(3,hero.L-.6); web.ropeState.anchor.copy(hero.anchor); }
@@ -217,12 +220,12 @@ function frame(dt,render=true){
   if(toastT>0){toastT-=dt; if(toastT<=0) toastEl.style.opacity=0;}
   document.getElementById('cross').classList.toggle('lock',cam.mode==='fp'||true);
   const kmh=Math.round(hero.speed*3.6); document.getElementById('speed').textContent=`${kmh} km/h`;
-  document.getElementById('smode').innerHTML=`${hero.mode==='swing'?'<b>웹스윙</b>':hero.mode==='zip'?'<b>웹집</b>':hero.mode==='wall'?'<b>벽달리기</b>':hero.mode==='air'?'공중':hero.onCar?'<b>차 위</b>':'지상'} · ${cam.mode==='fp'?'1인칭':'3인칭'} · ${LITE?'라이트(모바일)':ULTRA?'울트라':'고화질'}`;
+  document.getElementById('smode').innerHTML=`${hero.mode==='swing'?'<b>웹스윙</b>':hero.mode==='zip'?'<b>웹집</b>':hero.mode==='climb'?'<b>벽 오르기</b>':hero.mode==='air'?'공중':hero.onCar?'<b>차 위</b>':'지상'} · ${cam.mode==='fp'?'1인칭':'3인칭'} · ${LITE?'라이트(모바일)':ULTRA?'울트라':'고화질'}`;
   const f=post.fin.uniforms; f.uExposure.value=sky.state.exposure*(Q.has('exp')?+Q.get('exp'):1); f.uTime.value=simTime; f.uSpeed.value=clamp((hero.speed-16)/26,0,1)*(cam.mode==='fp'?1:.8);
   if(render){ if(wet) wet.render(); post.updateShafts(camera,sky.state.sunDir,sky.state.sunCol); post.composer.render(dt); }
 }
 function loop(t){ const dt=(t-last)/1000; last=t; frame(dt); requestAnimationFrame(loop); }
-addEventListener('resize',()=>{ renderer.setSize(innerWidth,innerHeight); camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); const s=renderer.getDrawingBufferSize(new THREE.Vector2()); post.setSize(innerWidth,innerHeight); if(wet) wet.setSize(innerWidth,innerHeight); post.composer.setPixelRatio(P.dpr); if(sky.csm) sky.csm.updateFrustums(); });
+addEventListener('resize',()=>{ renderer.setSize(innerWidth,innerHeight); camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); const s=renderer.getDrawingBufferSize(new THREE.Vector2()); if(post) post.setSize(innerWidth,innerHeight); if(wet) wet.setSize(innerWidth,innerHeight); if(post) post.composer.setPixelRatio(P.dpr); if(sky.csm) sky.csm.updateFrustums(); });
 // ---------- test hooks ----------
 window.APP={THREE,scene,renderer,camera,cam,P,LITE,ready:false,
   get hero(){return hero}, get npcs(){return npcs}, get city(){return city}, get G(){return G}, get web(){return web}, get sky(){return sky},

@@ -29,7 +29,7 @@ export function makeNPCs(scene,R,P,city,G,web,A){
   const darkMat=new THREE.MeshStandardMaterial({vertexColors:true,metalness:.35,roughness:.55}); R.setupMat(darkMat);
   const lightMat=new THREE.MeshBasicMaterial({vertexColors:true,fog:true,color:new THREE.Color(4,4,4)});
   const VM=A.veh; const TYPES={};
-  for(const t in VM.meta){ const m=VM.meta[t][0]; const b=VTYPES[t]||VTYPES.sedan;
+  for(const t in VM.meta){ const m=VM.meta[t][0]; const b=VTYPES[t]||VTYPES[{taxi2:'suv',ev:'sedan',minivan:'suv',pickup:'suv'}[t]]||VTYPES.sedan;
     TYPES[t]={...b,L:m.L,W:Math.min(m.W,(VM.meta[t][2]||m).W),H:m.H,R:m.R,wb:m.wb,top:m.top,wheelDef:m.wheels.map(w=>[w[2],w[3]]),wheels:m.wheels}; }
   function colorize(g,c){const n=g.attributes.position.count;const a=new Float32Array(n*3);for(let i=0;i<n;i++){a[i*3]=c.r;a[i*3+1]=c.g;a[i*3+2]=c.b;}g.setAttribute('color',new THREE.BufferAttribute(a,3));return g;}
   function ext(pts,width,bevel=.04){ const sh=new THREE.Shape(pts.map(p=>new THREE.Vector2(p[0],p[1])));
@@ -44,14 +44,16 @@ export function makeNPCs(scene,R,P,city,G,web,A){
   for(let i=G.coreA[0];i<=G.coreA[1];i++){ const dir=i%2===0?1:-1; for(const bx of [-3.3,0,3.3,6.6]) laneDefs.push({axis:'z',c:G.avX(i)-dir*bx,dir,bus:bx>5,i,s0:G.stZ(G.coreS[0])-30,s1:G.stZ(G.coreS[1])+30}); }
   for(let j=G.coreS[0];j<=G.coreS[1];j++){ const dir=j%2===0?1:-1; for(const dz of [-1.6,1.6]) laneDefs.push({axis:'x',c:G.stZ(j)+dz,dir,bus:false,j,s0:G.avX(G.coreA[0])-30,s1:G.avX(G.coreA[1])+30}); }
   laneDefs.forEach((l,k)=>{l.id=k;l.list=[];});
-  const SEDANS=['sedan','sedan','wagon','hatch'];
+  // v4: modern mix. sedan bucket -> sedan/ev/hatch/wagon, suv bucket -> crossover/minivan/pickup, taxi -> Camry-class 70% / RAV4-class 30%
+  const has=t=>!!TYPES[t]; const SEDANS=['sedan','sedan','sedan','ev','hatch','wagon'].filter(has), SUVS=['suv','suv','suv','minivan','pickup'].filter(has);
+  const isTaxi=t=>t==='taxi'||t==='taxi2';
   const pickType0=(l)=>{ const r=rand(); if(l.bus) return r<.6?'bus':'taxi'; if(l.axis==='x') return r<.33?'taxi':r<.6?'sedan':r<.76?'suv':r<.8?'police':r<.92?'van':'truck'; return r<.36?'taxi':r<.57?'sedan':r<.7?'suv':r<.74?'police':r<.85?'van':r<.93?'truck':'bus'; };
-  const pickType=l=>{ const t=pickType0(l); return t==='sedan'?SEDANS[Math.floor(rand()*SEDANS.length)]:t; };
+  const pickType=l=>{ const t=pickType0(l); if(t==='sedan') return SEDANS[Math.floor(rand()*SEDANS.length)]; if(t==='suv') return SUVS[Math.floor(rand()*SUVS.length)]; if(t==='taxi'&&has('taxi2')&&rand()<.3) return 'taxi2'; return t; };
   const vcap=P.cars+P.parked+16; const caps={}; for(const t in TYPES) caps[t]=vcap;
   const POOL=makeVehiclePools(scene,VM,VMAT,caps,P);
   function addVehicle(l,s,type,parked){
     const T=TYPES[type]; if(vehicles.length>=vcap) return null;
-    const col= type==='taxi'?C('#eda634'): type==='bus'?(rand()<.4?C('#284b79'):C('#ffffff')): (type==='police'||type==='truck')?C('#ffffff'): type==='van'&&rand()<.65?C('#f1f1ef'): C(PAINTS[Math.floor(rand()*PAINTS.length)]);
+    const col= isTaxi(type)?C('#eda634'): type==='bus'?(rand()<.4?C('#284b79'):C('#ffffff')): (type==='police'||type==='truck')?C('#ffffff'): type==='van'&&rand()<.65?C('#f1f1ef'): C(PAINTS[Math.floor(rand()*PAINTS.length)]);
     const root=new THREE.Group(), body=new THREE.Group(); root.add(body); scene.add(root);
     const v={kind:'veh',type,T,root,body,col,lane:l,s,speed:parked?0:T.speed*(.8+rand()*.3),vmax:T.speed*(.85+rand()*.3),hits:0,need:T.need,state:parked?'parked':'drive',
       lat:0,latT:0,pitch:0,pv:0,roll:0,rv:0,yawOff:0,yv:0,vf:0,vl:0,webs:[],tStop:0,lc:null,blocked:0,turn:null,plan:null,wheels:[],wa:0,steer:0,prev:new THREE.Vector3(),prevYaw:0};
@@ -113,7 +115,7 @@ export function makeNPCs(scene,R,P,city,G,web,A){
   // parked cars along streets
   const parkedLanes=[]; for(let j=G.coreS[0];j<=G.coreS[1];j++) for(const sd of [-1,1]) parkedLanes.push({axis:'x',c:G.stZ(j)+sd*4.3,dir:sd,s0:G.avX(G.coreA[0]),s1:G.avX(G.coreA[1]),list:[],id:-1});
   for(let k=0,n=0;k<P.parked*4&&n<P.parked;k++){ const l=parkedLanes[Math.floor(rand()*parkedLanes.length)]; let s=l.s0+rand()*(l.s1-l.s0);
-    const ax=s-G.ax0, dxa=ax-Math.round(ax/G.AV_SP)*G.AV_SP; if(Math.abs(dxa)<G.AVR/2+9) continue; if(l.list.some(o=>Math.abs(o.s-s)<6.5)) continue; n++; l.list.push({s}); addVehicle(l,s,rand()<.2?'van':rand()<.5?'sedan':'suv',true); }
+    const ax=s-G.ax0, dxa=ax-Math.round(ax/G.AV_SP)*G.AV_SP; if(Math.abs(dxa)<G.AVR/2+9) continue; if(l.list.some(o=>Math.abs(o.s-s)<6.5)) continue; n++; l.list.push({s}); addVehicle(l,s,rand()<.2?'van':rand()<.5?SEDANS[Math.floor(rand()*SEDANS.length)]:SUVS[Math.floor(rand()*SUVS.length)],true); }
 
   // ---------- streaming: keep people and traffic concentrated around the player ----------
   const RS=P.lite?{pf:140,pn:115,vf:165,vn:140}:{pf:220,pn:190,vf:250,vn:215};
@@ -132,7 +134,7 @@ export function makeNPCs(scene,R,P,city,G,web,A){
     const nv=all?vehicles.length:Math.min(vehicles.length,12);
     for(let k=0;k<nv;k++){ const v=vehicles[(slice+k)%vehicles.length]; if(v.state!=='drive'||v.turn) continue; const c=v.root.position;
       if(!(all||Math.hypot(c.x-f.x,c.z-f.z)>RS.vf)) continue;
-      for(let tries=0;tries<6;tries++){ const l=laneDefs[Math.floor(rand()*laneDefs.length)]; if(v.type==='bus'&&!l.bus&&rand()<.7) continue; if(l.bus&&v.type!=='bus'&&v.type!=='taxi') continue;
+      for(let tries=0;tries<6;tries++){ const l=laneDefs[Math.floor(rand()*laneDefs.length)]; if(v.type==='bus'&&!l.bus&&rand()<.7) continue; if(l.bus&&v.type!=='bus'&&!isTaxi(v.type)) continue;
         const off=l.axis==='z'?Math.abs(l.c-f.x):Math.abs(l.c-f.z); if(off>RS.vn) continue;
         const span=Math.sqrt(RS.vn*RS.vn-off*off); const fc=l.axis==='z'?f.z:f.x; const s=clamp(fc+(rand()*2-1)*span,l.s0+5,l.s1-5);
         if(l.list.some(o=>Math.abs(o.s-s)<13)) continue;
@@ -171,7 +173,7 @@ export function makeNPCs(scene,R,P,city,G,web,A){
       }}
     for(const v of vehicles){ if(v.state==='stopping'||v.state==='stopped'||v.state==='parked') reactVehicle(v,dt); }
   }
-  function tryLaneChange(v){ const l=v.lane; const cands=laneDefs.filter(o=>o.axis===l.axis&&o.dir===l.dir&&o!==l&&Math.abs(o.c-l.c)<3.5&&(o.i===l.i||o.j===l.j)&&(!o.bus||v.type==='bus'||v.type==='taxi'));
+  function tryLaneChange(v){ const l=v.lane; const cands=laneDefs.filter(o=>o.axis===l.axis&&o.dir===l.dir&&o!==l&&Math.abs(o.c-l.c)<3.5&&(o.i===l.i||o.j===l.j)&&(!o.bus||v.type==='bus'||isTaxi(v.type)));
     for(const o of cands){ if(o.list.every(w=>Math.abs((w.s-v.s))> (w.T.L+v.T.L)/2+6)){ l.list.splice(l.list.indexOf(v),1); o.list.push(v); v.lc={t:0,from:(l.c-o.c)}; v.lane=o; v.lat=v.lc.from; v.blocked=0; return; } } }
   function reactVehicle(v,dt){
     // body dynamics: damped springs on pitch/roll/yaw offset, sliding with friction
@@ -250,6 +252,6 @@ export function makeNPCs(scene,R,P,city,G,web,A){
     if(v.hits>=2||extra) web.cocoon(v.body,new THREE.Vector3(lp.x*.6,T.H*.55,lp.z*.85),new THREE.Vector3(T.W*.5,T.H*.32,Math.min(T.L*.3,1.2+v.hits*.5)));
   }
   function update(dt,focus,cam){ if(cam) camPos=cam; simT+=dt; streamUpdate(focus); updateSignals(); updateVehicles(dt); updateTurning(dt); syncVehicles(dt); updatePeds(dt); updateCrowd(dt); lightU.value=simT; }
-  return {peds,vehicles,turning,update,pick,hit,laneDefs,addVehicle,TYPES,crowd,stats:()=>({peds:peds.filter(p=>p.state!=='reserve').length,crowd:crowd.length,pedPool:peds.filter(p=>p.state==='reserve').length,vehicles:vehicles.length})};
+  return {peds,vehicles,turning,update,pick,hit,laneDefs,addVehicle,TYPES,crowd,promote,stats:()=>({peds:peds.filter(p=>p.state!=='reserve').length,crowd:crowd.length,pedPool:peds.filter(p=>p.state==='reserve').length,vehicles:vehicles.length})};
 }
 function lerpAng(a,b,t){let d=b-a;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;return a+d*t;}

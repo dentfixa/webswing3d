@@ -1,0 +1,4 @@
+ready True 1.5 s {"buildMs":847,"bridges":19,"cranes":6,"billboards":26,"flags":70,"el":1,"frames":80000,"fins":1615,"boxes":7732,"verts":1406880,"waterTowers":1293,"trees":2254,"lamps":1400,"peds":40,"crowd":520,"pedPool":30,"vehicles":476,"lite":false,"quality":"high","gpu":"ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"}
+-> ok y=1.10
+-> frames 900 grip L 260 R 358 BOTH 282 (31%) switches 11 | tension/g p50 1.57 p75 3.42 p90 5.34 p97 6.81 | stretch p50 0.10 p90 0.30 p97 0.36 | reel frac 0.11
+

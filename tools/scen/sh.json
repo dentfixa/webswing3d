@@ -1,0 +1,2 @@
+[["APP.step(1/60,40,false)", "/workspace/webswing3d/shots/sh1.jpg"],
+ ["JSON.stringify({csm:!!APP.sky.csm, l:APP.scene.children.filter(o=>o.isDirectionalLight).map(l=>[l.castShadow,l.intensity.toFixed(1),l.position.toArray().map(v=>v.toFixed(0)).join(','),l.shadow.camera.right])})",null]]

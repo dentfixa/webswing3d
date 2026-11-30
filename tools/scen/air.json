@@ -1,0 +1,2 @@
+[["(()=>{APP.freeCam=true;const c=APP.camera;c.fov=55;c.position.set(250,220,300);c.lookAt(0,0,0);c.updateProjectionMatrix();APP.step(1/60,3,false);return 1})()", "/workspace/webswing3d/shots/air1.jpg"],
+ ["(()=>{const c=APP.camera;c.position.set(40,30,60);c.lookAt(0,20,-60);APP.step(1/60,2,false);return 1})()", "/workspace/webswing3d/shots/air2.jpg"]]

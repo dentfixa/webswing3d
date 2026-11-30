@@ -1,136 +1,98 @@
-// Pedestrians on the CC0 Quaternius base bodies: a pool of fully skinned peds (AnimationMixer + IK reactions) and a GPU
-// crowd (InstancedMesh per body×hair, skinned in the vertex shader from a baked bone texture). Webbed crowd members are
-// promoted into a skinned ped so every person gets the full hit reaction. Reactions depend on where the web lands and on
-// the shot direction (fall direction follows the shot).
+// Pedestrians (v4): retargeted CC0 clothed, textured characters (tevy + Grab3D, see CREDITS.md) on the UAL skeleton.
+// A pool of fully skinned peds (AnimationMixer + IK reactions) and a GPU crowd (one InstancedMesh per character,
+// skinned in the vertex shader from a baked bone texture, vertex-coloured LOD). Webbed crowd members are promoted into
+// a skinned ped of the same character so every person gets the full hit reaction. Reactions depend on where the web
+// lands and on the shot direction (fall direction follows the shot).
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { makeChar, attachHair, bakeCrowd, partAttr, ik2, rotAxis, wpos } from './rig.js';
+import { makeChar, bakeCrowd, ik2, rotAxis, wpos } from './rig.js';
 import { rng, clamp, damp, addPatch } from './util.js';
 
 const C=h=>new THREE.Color(h);
-const SKIN=['#f3d4bd','#e9bf9e','#d29c78','#b07854','#8a5a3c','#62402a','#f7ddc9','#c58c66'];
-const TOP=['#b4232c','#1f4e9c','#e8b10a','#2e8b57','#efefea','#222326','#7b3fa0','#ff7a1a','#14a3a3','#d94f8a','#556b2f','#8b5a2b','#4a6fa5','#c9c3b5','#0f2a4a','#6b6b6b','#a3122a','#e6dccb'];
-const BOT=['#1d2a44','#2b2b2b','#4b4f57','#6b5b45','#2a3f66','#c8b89a','#3b2f2a','#2f4f3f','#202020','#3a4a6a','#7a6a55'];
-const SHOE=['#111111','#eeeeee','#5a3a22','#b0201c','#22222f','#d9d4c8'];
-const HAIR=['#120d0a','#2b1a10','#4a2f1a','#7a5530','#b89060','#1c1c1c','#6b2a14','#bdb5a6','#e0c890'];
-const MALE_HAIR=['Hair_SimpleParted','Hair_Buzzed','Hair_Beard'], FEMALE_HAIR=['Hair_Long','Hair_Buns','Hair_BuzzedFemale'];
-const WALKS=['Walk_Loop','Walk_Loop','Walk_Formal_Loop','Walk_Carry_Loop'], IDLES=['Idle_Loop','Idle_TalkingPhone_Loop','Idle_Talking_Loop','Idle_FoldArms_Loop'];
-const BAKE=['Walk_Loop','Walk_Formal_Loop','Walk_Carry_Loop','Jog_Fwd_Loop','Idle_Loop','Idle_TalkingPhone_Loop','Idle_Talking_Loop','Idle_FoldArms_Loop'];
+// garment palette: k-means of clothing pixels in CC photos of Times Square / 8th Ave (refs/, CREDITS.md) + a few street accents
+const TOPS=['#141214','#1f1c1e','#2b2d35','#473d40','#56565a','#657279','#8a9295','#bdc2c0','#2d1b17','#442a21','#6c2f25','#836663','#c69047','#2c3468','#8e1f24','#4a4f2e','#d8cfbd','#3c5578'];
+const SUITS=['#1f1c1e','#2b2d35','#2c3468','#473d40','#56565a','#442a21'];
+const WALKS={m:['Walk_Loop','Walk_Loop','Walk_Formal_Loop','Walk_Carry_Loop'],f:['Walk_Loop','Walk_Loop','Walk_Formal_Loop']}, IDLES=['Idle_Loop','Idle_TalkingPhone_Loop','Idle_Talking_Loop','Idle_FoldArms_Loop'];
+const BAKE_HI=['Walk_Loop','Walk_Formal_Loop','Walk_Carry_Loop','Jog_Fwd_Loop','Idle_Loop','Idle_TalkingPhone_Loop','Idle_Talking_Loop','Idle_FoldArms_Loop'];
+const BAKE_LITE=['Walk_Loop','Walk_Formal_Loop','Jog_Fwd_Loop','Idle_Loop','Idle_TalkingPhone_Loop'];
 const STRIDE={Walk_Loop:1.45,Walk_Formal_Loop:1.4,Walk_Carry_Loop:1.3,Jog_Fwd_Loop:2.4};
+const NOTINT={doctor:1}; // lab coat stays white (v4a); v4b: meta.notint
 
-// ---------- clothing shader (shared by skinned peds and the crowd) ----------
-// regions come from the T-pose bind position + dominant bone; skin keeps the source texture (faces, hands)
-const CLOTH_FRAG=`
-{ vec3 p=vBind; vec3 nb=normalize(vBindN); float part=floor(vPart+.5); float ax=abs(p.x);
-  vec3 skin=diffuseColor.rgb*cSkin*1.25; vec3 c=skin; float cloth=0., rough=.55;
-  float neck=sty.w>.5?1.43:1.47, waist=sty.w>.5?.97:.99;
-  float topM=0., botM=0., shoeM=0.;
-  if(vHair>.5){ c=cHair*(.35+.85*diffuseColor.g); cloth=1.; rough=.5; }
-  else {
-    if(part<.5){ topM=step(waist,p.y)*(1.-step(neck,p.y)); botM=1.-step(waist,p.y); if(p.y>neck-.06&&nb.z>.35&&ax<.075-(neck-p.y)*.4) topM=0.; }
-    else if(part>1.5&&part<2.5){ topM=step(ax,sty.x); }
-    else if(part>3.5&&part<4.5){ botM=step(sty.y,p.y); shoeM=1.-step(.095,p.y); }
-    else if(part>4.5){ shoeM=1.; }
-    if(part<.5&&p.y>neck) topM=0.;
-    vec3 tc=cTop; float stripes=step(1.5,sty.z)*step(fract(p.y*14.),.5); tc=mix(tc,tc*.55,stripes);
-    if(sty.z>.5&&sty.z<1.5){ float zip=(1.-smoothstep(.004,.008,ax))*step(.2,nb.z)*step(part,.5); tc=mix(tc,vec3(.75),zip); float lap=(1.-smoothstep(.0,.01,abs(ax-.06)))*step(.3,nb.z)*step(1.25,p.y)*step(part,.5); tc*=1.-lap*.35; }
-    float weave=.9+.12*vnoise(p.xy*vec2(220.,260.)+p.z*90.);
-    vec3 bc=cBot*(.85+.2*vnoise(p.xy*vec2(40.,160.)));
-    c=mix(c,tc*weave,topM); c=mix(c,bc*weave,botM*(1.-shoeM)); c=mix(c,cShoe,shoeM);
-    cloth=max(topM,max(botM,shoeM)); rough=mix(.55,mix(.82,.45,shoeM),cloth);
-    // simple cloth folds: darken creases at elbows/knees/waist
-    float fold=bandAA(p.y,waist-.02,waist+.03,.01)*botM*.25+bandAA(ax,.43,.47,.01)*topM*.2;
-    c*=1.-fold;
-  }
-  diffuseColor.rgb=c; fRough=rough; fCloth=cloth;
-}`;
-function clothPatch(crowd){ return (s)=>{
+// ---------- garment recolour (shared by skinned peds and the crowd) ----------
+// top garment = bind-pose torso/sleeve band, minus skin-like texels; recolour keeps the texture's shading and detail
+const TINT_FRAG=`
+{ vec3 c=diffuseColor.rgb; float mx=max(c.r,max(c.g,c.b)); float sat=(c.r-c.b)/(mx+1e-4);
+  float skin=step(c.b,c.g)*step(c.g,c.r)*smoothstep(.22,.32,sat)*(1.-smoothstep(.74,.84,sat))*(1.-step(.35,(c.g-c.b)/(c.r+1e-4)))*step(.015,mx);
+  vec3 p=vBind; float ax=abs(p.x); float h=uBand.x;
+  float torso=step(h*1.06,p.y)*step(p.y,h*1.56)*step(ax,.26);
+  float sleeve=step(.2,ax)*step(ax,h*.66)*step(h*1.38,p.y)*step(p.y,h*1.64);
+  float k=clamp(torso+sleeve,0.,1.)*(1.-skin)*tTint.w;
+  float l=dot(c,vec3(.2126,.7152,.0722)); vec3 rc=tTint.rgb*clamp(.5+2.6*l,.35,1.6);
+  diffuseColor.rgb=mix(c,rc,k); }`;
+function tintPatch(crowd){ return (s)=>{
   s.vertexShader=s.vertexShader.replace('#include <common>',`#include <common>
-attribute float aPart; varying vec3 vBind; varying vec3 vBindN; varying float vPart; varying float vHair;
-${crowd?`uniform sampler2D uBones; attribute vec4 skinIndex; attribute vec4 skinWeight; attribute vec4 iAnim; attribute vec4 iCol; attribute vec4 iSty;
+varying vec3 vBind; ${crowd?`varying vec4 vTint; uniform sampler2D uBones; attribute vec4 skinIndex; attribute vec4 skinWeight; attribute vec4 iAnim; attribute vec4 iCol;
 vec3 unpk(float p){ return vec3(floor(p/65536.),mod(floor(p/256.),256.),mod(p,256.))/255.; }
-varying vec3 vTop; varying vec3 vBot; varying vec3 vSkin; varying vec3 vHairC; varying vec4 vSty; varying vec3 vShoe;
 mat4 boneM(float row,float b){ int x=int(b)*3, y=int(row); return transpose(mat4(texelFetch(uBones,ivec2(x,y),0),texelFetch(uBones,ivec2(x+1,y),0),texelFetch(uBones,ivec2(x+2,y),0),vec4(0.,0.,0.,1.))); }
 mat4 skinM(float row){ return boneM(row,skinIndex.x)*skinWeight.x+boneM(row,skinIndex.y)*skinWeight.y+boneM(row,skinIndex.z)*skinWeight.z+boneM(row,skinIndex.w)*skinWeight.w; }`:''}`)
    .replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
-vBind=position; vBindN=normal; vPart=aPart; vHair=step(5.5,aPart);
-${crowd?`float nf=iAnim.y; float fr=fract(iAnim.z)*nf; float f0=floor(fr); float f1=mod(f0+1.,nf); float fw=fr-f0; mat4 SM=skinM(iAnim.x+f0)*(1.-fw)+skinM(iAnim.x+f1)*fw;
-objectNormal=mat3(SM)*objectNormal; vTop=unpk(iCol.x); vBot=unpk(iCol.y); vSkin=unpk(iCol.z)*1.09; vHairC=unpk(iCol.w); vSty=iSty; vShoe=vec3(fract(iSty.z*3.7)<.5?.03:.8)*mix(.8,1.,fract(iAnim.w));`:''}`)
+vBind=position; ${crowd?`float nf=iAnim.y; float fr=fract(iAnim.z)*nf; float f0=floor(fr); float f1=mod(f0+1.,nf); float fw=fr-f0; mat4 SM=skinM(iAnim.x+f0)*(1.-fw)+skinM(iAnim.x+f1)*fw;
+objectNormal=mat3(SM)*objectNormal; vec3 tc=unpk(iCol.x); vTint=vec4(pow(tc,vec3(2.2)),iCol.y);`:''}`)
    .replace('#include <begin_vertex>',`#include <begin_vertex>
 ${crowd?'transformed=(SM*vec4(position,1.)).xyz;':''}`);
   s.fragmentShader=s.fragmentShader.replace('#include <common>',`#include <common>
-varying vec3 vBind; varying vec3 vBindN; varying float vPart; varying float vHair; float fRough=.6, fCloth=0.;
-${crowd?'varying vec3 vTop; varying vec3 vBot; varying vec3 vSkin; varying vec3 vHairC; varying vec4 vSty; varying vec3 vShoe;\n#define cTop vTop\n#define cBot vBot\n#define cSkin vSkin\n#define cHair vHairC\n#define sty vSty\n#define cShoe vShoe':'uniform vec3 cTop; uniform vec3 cBot; uniform vec3 cSkin; uniform vec3 cHair; uniform vec4 sty; uniform vec3 cShoe;'}
-float h21c(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21c(i),h21c(i+vec2(1,0)),f.x),mix(h21c(i+vec2(0,1)),h21c(i+vec2(1,1)),f.x),f.y);}
-float bandAA(float x,float a,float b,float w){return smoothstep(a-w,a+w,x)-smoothstep(b-w,b+w,x);}`)
-   .replace('#include <color_fragment>','#include <color_fragment>\n'+CLOTH_FRAG)
-   .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=fRough;')
-   .replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\nvec3 nGeo=normal;')
-   .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=normalize(mix(normal,nGeo,fCloth*.75));');
+varying vec3 vBind; uniform vec2 uBand; ${crowd?'varying vec4 vTint;\n#define tTint vTint':'uniform vec4 tTint;'}`)
+   .replace('#include <color_fragment>','#include <color_fragment>\n'+TINT_FRAG);
 }; }
 
 export function makePeds(scene,R,P,city,web,A,blocks,pedPos,lerpAng){
   const rand=rng(777);
   const pick=a=>a[Math.floor(rand()*a.length)];
-  function look(g){ return {g,top:C(pick(TOP)),bot:C(pick(BOT)),shoe:C(pick(SHOE)),skin:C(pick(SKIN)),hair:C(pick(HAIR)),
-    sleeve:rand()<.4?.36:.69, pants:g==='female'&&rand()<.3?.48:(rand()<.12?.5:.02), style:rand()<.3?1:rand()<.15?2:0,
-    hairStyle:g==='male'?pick(MALE_HAIR):pick(FEMALE_HAIR), scale:(g==='male'?.95:.92)+rand()*.1, walk:pick(WALKS), idle:pick(IDLES)}; }
-  // skin texture is light; normalise the tint so cSkin=1 keeps the texture tone
-  const texFor={male:[A.tex.md,A.tex.mn],female:[A.tex.fd,A.tex.fn]};
-  const freshMat=g=>{ const m=new THREE.MeshStandardMaterial({map:texFor[g][0],normalMap:texFor[g][1],roughness:.6,metalness:0}); R.setupMat(m); return m; };
-  for(const g of ['male','female']){ partAttr(A[g].body.geometry,A[g].body.skeleton); }
-  const eyeMat=new THREE.MeshStandardMaterial({color:0xf4f1ea,roughness:.15}); const browMat=new THREE.MeshStandardMaterial({color:0x2a1c12,roughness:.8});
-  const hairTex={male:A.tex.h1,female:A.tex.h2};
-  function setLook(p,L){ const u=p.mat.userData.u; u.cTop.value.copy(L.top); u.cBot.value.copy(L.bot); u.cShoe.value.copy(L.shoe); u.cSkin.value.copy(L.skin).multiplyScalar(1/ .92); u.cHair.value.copy(L.hair); u.sty.value.set(L.sleeve,L.pants,L.style,L.g==='female'?1:0);
-    if(p.hair){ p.hair.parent.remove(p.hair); } p.hairMat.color.copy(L.hair); p.hair=attachHair(p.ch,A.hair[L.hairStyle],p.hairMat); p.look=L;
-    p.root.scale.setScalar(L.scale); p.scale=L.scale; }
-  function newMat(g){ const m=freshMat(g); m.userData.u={cTop:{value:new THREE.Color()},cBot:{value:new THREE.Color()},cShoe:{value:new THREE.Color()},cSkin:{value:new THREE.Color(1,1,1)},cHair:{value:new THREE.Color()},sty:{value:new THREE.Vector4()}};
-    addPatch(m,s=>{ Object.assign(s.uniforms,m.userData.u); clothPatch(false)(s); },'cloth-ped'); return m; }
+  const ids=A.ppl.ids, meta=A.ppl.meta;
+  const vkey=id=>'p_'+id;
+  function look(vid){ const M=meta[vid]; const g=M.g;
+    const suit=M.suit||vid==='business'; const tint= (NOTINT[vid]||M.notint)? 0 : (rand()<(M.rb?.6:.4)?0:1); const top=C(pick(suit?SUITS:TOPS));
+    return {vid,g,top,tint,scale:.96+rand()*.08,walk:pick(suit?['Walk_Formal_Loop','Walk_Loop']:WALKS[g]),idle:pick(IDLES)}; }
+  const strideK=vid=>meta[vid].hips/.949;
+  const newMat=(vid,crowd)=>{ const T=A.ppl.tex[vid]; const m= (T&&T.d&&!crowd)? new THREE.MeshStandardMaterial({map:T.d,normalMap:T.n,roughness:T.r?1:.72,roughnessMap:T.r||null,alphaMap:T.a||null,alphaTest:T.a?.45:0,side:T.a?THREE.DoubleSide:THREE.FrontSide,metalness:0}) : new THREE.MeshStandardMaterial({vertexColors:true,roughness:.75,metalness:0});
+    R.setupMat(m); m.userData.u={tTint:{value:new THREE.Vector4(1,1,1,0)},uBand:{value:new THREE.Vector2(meta[vid].hips,0)}}; return m; };
+  function setLook(p,L){ const u=p.mat.userData.u; const c=L.top.clone().convertSRGBToLinear(); u.tTint.value.set(c.r,c.g,c.b,L.tint); p.look=L; p.root.scale.setScalar(L.scale); p.scale=L.scale*strideK(p.vid); }
   // ---------- skinned ped pool ----------
   const peds=[];
   const N=P.peds+(P.pedPool||0);
-  for(let k=0;k<N;k++){ const g=k%2?'female':'male'; const mat=newMat(g);
-    const ch=makeChar(A,g,{body:mat}); for(const pt of ch.parts){ if(pt.name==='Eyes'){pt.visible=true;pt.material=eyeMat;} else if(/Eyebrow/.test(pt.name)){pt.visible=true;pt.material=browMat;} }
+  for(let k=0;k<N;k++){ const vid=ids[k%ids.length]; const mat=newMat(vid,false); addPatch(mat,s=>{ Object.assign(s.uniforms,mat.userData.u); tintPatch(false)(s); },'tint-ped');
+    const ch=makeChar(A,vkey(vid),{body:mat});
     const root=new THREE.Object3D(); root.add(ch.root); scene.add(root);
-    const hairMat=new THREE.MeshStandardMaterial({color:0x222222,roughness:.55,map:hairTex[g]}); R.setupMat(hairMat);
-    const C2=A.clipsFor[g]; const acts={}; for(const n of [...new Set([...WALKS,...IDLES,'Jog_Fwd_Loop','Sprint_Loop','Hit_Head','Hit_Chest','Hit_Knockback','Death01','Crouch_Idle_Loop','LayToIdle'])]){ const a=ch.mixer.clipAction(C2[n]); a.enabled=true; a.setEffectiveWeight(0); a.play(); acts[n]=a; }
+    const C2=A.clipsFor[vkey(vid)]; const acts={}; for(const n of [...new Set([...WALKS.m,...WALKS.f,...IDLES,'Jog_Fwd_Loop','Sprint_Loop','Hit_Head','Hit_Chest','Hit_Knockback','Death01','Crouch_Idle_Loop','LayToIdle'])]){ const a=ch.mixer.clipAction(C2[n]); a.enabled=true; a.setEffectiveWeight(0); a.play(); acts[n]=a; }
     for(const n of ['Hit_Head','Hit_Chest','Hit_Knockback','Death01','LayToIdle']){ acts[n].setLoop(THREE.LoopOnce); acts[n].clampWhenFinished=true; }
     const b=blocks[Math.floor(rand()*blocks.length)]; const off=1.3+rand()*2.2; const rect=[b.bx0+off,b.bz0+off,b.bx1-off,b.bz1-off];
-    const p={kind:'ped',g,ch,mat,hairMat,hair:null,root,mesh:ch.body,bones:ch.bones,acts,w:{},rect,per:2*((rect[2]-rect[0])+(rect[3]-rect[1])),s:0,dir:rand()<.5?1:-1,speed:1.0+rand()*.45,phase:rand(),
+    const p={kind:'ped',vid,g:vid,ch,mat,root,mesh:ch.body,bones:ch.bones,acts,w:{},rect,per:2*((rect[2]-rect[0])+(rect[3]-rect[1])),s:0,dir:rand()<.5?1:-1,speed:1.0+rand()*.45,phase:rand(),
       state:'walk',t:0,vel:new THREE.Vector3(),theta:0,omega:0,yaw:0,spin:0,scale:1,hits:0,fleeT:0,stand:rand()<.1,react:null,webs:[]};
     for(const n in acts) p.w[n]=0;
-    p.s=rand()*p.per; setLook(p,look(g)); peds.push(p);
+    p.s=rand()*p.per; setLook(p,look(vid)); peds.push(p);
+    { const cl=p.stand?p.look.idle:p.look.walk; p.w[cl]=1; acts[cl].setEffectiveWeight(1); acts[cl].time=p.phase*acts[cl].getClip().duration; ch.mixer.update(0); } // posed from the first visible frame
     if(k>=P.peds){ p.state='reserve'; root.visible=false; }
   }
   // ---------- GPU crowd ----------
   const crowd=[], crowdMeshes=[];
   if(P.crowd>0){
-    const bakes={male:bakeCrowd(A,'male',BAKE),female:bakeCrowd(A,'female',BAKE)};
-    const variants=[]; for(const g of ['male','female']) for(const hs of (g==='male'?MALE_HAIR:FEMALE_HAIR)) variants.push({g,hs});
-    const per=variants.map(()=>[]);
-    for(let k=0;k<P.crowd;k++){ const vi=Math.floor(rand()*variants.length); const V=variants[vi]; const L=look(V.g); L.hairStyle=V.hs;
+    const BAKE=P.lite?BAKE_LITE:BAKE_HI;
+    const per=ids.map(()=>[]);
+    for(let k=0;k<P.crowd;k++){ const vi=Math.floor(rand()*ids.length); const vid=ids[vi]; const L=look(vid);
       const b=blocks[Math.floor(rand()*blocks.length)]; const off=1.2+rand()*2.6; const rect=[b.bx0+off,b.bz0+off,b.bx1-off,b.bz1-off];
-      const stand=rand()<.12; const clip=stand?L.idle:L.walk;
-      const a={kind:'crowd',vi,g:V.g,look:L,rect,per:2*((rect[2]-rect[0])+(rect[3]-rect[1])),s:0,dir:rand()<.5?1:-1,speed:stand?0:1.05+rand()*.5,phase:rand(),scale:L.scale,alive:true,fleeT:0,yaw:rand()*6.28,pos:new THREE.Vector3(),idx:per[vi].length,stand,clip};
+      const stand=rand()<.12; let clip=stand?L.idle:L.walk; if(!BAKE.includes(clip)) clip=stand?'Idle_Loop':'Walk_Loop';
+      const a={kind:'crowd',vi,vid,g:vid,look:L,rect,per:2*((rect[2]-rect[0])+(rect[3]-rect[1])),s:0,dir:rand()<.5?1:-1,speed:stand?0:1.05+rand()*.5,phase:rand(),scale:L.scale,sk:L.scale*strideK(vid),alive:true,fleeT:0,yaw:rand()*6.28,pos:new THREE.Vector3(),idx:per[vi].length,stand,clip};
       a.s=rand()*a.per; per[vi].push(a); crowd.push(a); }
-    for(let vi=0;vi<variants.length;vi++){ const V=variants[vi], list=per[vi]; if(!list.length) continue; const bk=bakes[V.g];
-      const lod=A[V.g+'Lod'].body; const bg=lod.geometry.clone(); partAttr(bg,lod.skeleton);
-      const hg=A.hair[V.hs+'_lod'].clone(); const nh=hg.attributes.position.count;
-      const toF=(g)=>{ for(const n of ['skinIndex','skinWeight']){ const a=g.attributes[n]; const f=new Float32Array(a.count*4); for(let i=0;i<a.count;i++) for(let c=0;c<4;c++) f[i*4+c]=a.getComponent(i,c); g.setAttribute(n,new THREE.BufferAttribute(f,4)); } };
-      toF(bg);
-      const si=new Float32Array(nh*4), sw=new Float32Array(nh*4); for(let i=0;i<nh;i++){ si[i*4]=bk.headIndex; sw[i*4]=1; }
-      hg.setAttribute('skinIndex',new THREE.BufferAttribute(si,4)); hg.setAttribute('skinWeight',new THREE.BufferAttribute(sw,4)); hg.setAttribute('aPart',new THREE.BufferAttribute(new Float32Array(nh).fill(6),1));
-      for(const n of Object.keys(bg.attributes)) if(!hg.attributes[n]||!['position','normal','uv','skinIndex','skinWeight','aPart'].includes(n)) bg.deleteAttribute(n);
-      for(const n of Object.keys(hg.attributes)) if(!bg.attributes[n]) hg.deleteAttribute(n);
-      const g=mergeGeometries([bg,hg]); if(!g){ console.warn('crowd merge failed'); continue; }
-      const m=freshMat(V.g); m.userData.bones={value:bk.tex};
-      addPatch(m,s=>{ s.uniforms.uBones=m.userData.bones; clothPatch(true)(s); },'crowd'+V.g);
-      const n=list.length; const mk=(sz)=>{ const at=new THREE.InstancedBufferAttribute(new Float32Array(n*sz),sz); return at; };
-      const iAnim=mk(4), iCol=mk(4), iSty=mk(4); const pk=c=>{ const q=x=>Math.round(clamp(x,0,1)*255); return q(c.r)*65536+q(c.g)*256+q(c.b); }; iAnim.setUsage(THREE.DynamicDrawUsage);
-      for(const a of list){ const L=a.look, i=a.idx; iCol.setXYZW(i,pk(L.top),pk(L.bot),pk(L.skin),pk(L.hair)); iSty.setXYZW(i,L.sleeve,L.pants,L.style+(SHOE.indexOf('#'+L.shoe.getHexString())%2?.27:0),V.g==='female'?1:0);
+    for(let vi=0;vi<ids.length;vi++){ const vid=ids[vi], list=per[vi]; if(!list.length) continue; const bk=bakeCrowd(A,vkey(vid),BAKE,P.lite?15:24);
+      const lod=A[vkey(vid)+'Lod'].body; const g=lod.geometry.clone();
+      for(const n of ['skinIndex','skinWeight']){ const a=g.attributes[n]; const f=new Float32Array(a.count*4); for(let i=0;i<a.count;i++) for(let c=0;c<4;c++) f[i*4+c]=a.getComponent(i,c); g.setAttribute(n,new THREE.BufferAttribute(f,4)); }
+      for(const n of Object.keys(g.attributes)) if(!['position','normal','color','skinIndex','skinWeight'].includes(n)) g.deleteAttribute(n);
+      const m=newMat(vid,true); m.userData.bones={value:bk.tex};
+      addPatch(m,s=>{ s.uniforms.uBones=m.userData.bones; s.uniforms.uBand=m.userData.u.uBand; tintPatch(true)(s); },'crowd-'+vid);
+      const n=list.length; const mk=(sz)=>new THREE.InstancedBufferAttribute(new Float32Array(n*sz),sz);
+      const iAnim=mk(4), iCol=mk(4); const pk=c=>{ const q=x=>Math.round(clamp(x,0,1)*255); return q(c.r)*65536+q(c.g)*256+q(c.b); }; iAnim.setUsage(THREE.DynamicDrawUsage);
+      for(const a of list){ const L=a.look, i=a.idx; iCol.setXYZW(i,pk(L.top),L.tint,0,0);
         const inf=bk.info[a.clip]||bk.info.Walk_Loop; iAnim.setXYZW(i,inf.row,inf.nf,a.phase,rand()); }
-      Object.assign(g.attributes,{}); g.setAttribute('iAnim',iAnim); g.setAttribute('iCol',iCol); g.setAttribute('iSty',iSty);
+      g.setAttribute('iAnim',iAnim); g.setAttribute('iCol',iCol);
       const im=new THREE.InstancedMesh(g,m,n); im.frustumCulled=false; im.castShadow=!P.lite; im.receiveShadow=true; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       if(!P.lite){ const dm=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking}); addPatch(dm,s=>{ s.uniforms.uBones=m.userData.bones;
           s.vertexShader=s.vertexShader.replace('#include <common>',`#include <common>
@@ -149,7 +111,7 @@ mat4 boneM(float row,float b){ int x=int(b)*3, y=int(row); return transpose(mat4
         let sp=a.speed, clip=a.clip; if(a.fleeT>0){ a.fleeT-=dt; sp=3.4; clip='Jog_Fwd_Loop'; } else if(a.stand){ sp=0; }
         if(sp>0){ a.s+=a.dir*sp*dt; const [x,z]=pedPos(a,a.s); const [x2,z2]=pedPos(a,a.s+a.dir*.5); a.pos.set(x,.15,z); a.yaw=lerpAng(a.yaw,Math.atan2(x2-x,z2-z),damp(8,dt)); }
         else { const [x,z]=pedPos(a,a.s); a.pos.set(x,.15,z); }
-        const inf=bk.info[clip]; a.phase+= sp>0? dt*sp/((STRIDE[clip]||1.45)*a.scale) : dt/inf.dur;
+        const inf=bk.info[clip]; a.phase+= sp>0? dt*sp/((STRIDE[clip]||1.45)*a.sk) : dt/inf.dur;
         _q.setFromAxisAngle(_y,a.yaw); _s.setScalar(a.scale); _m.compose(a.pos,_q,_s); cm.m.setMatrixAt(a.idx,_m);
         arr[a.idx*4]=inf.row; arr[a.idx*4+1]=inf.nf; arr[a.idx*4+2]=a.phase;
       }
@@ -158,16 +120,16 @@ mat4 boneM(float row,float b){ int x=int(b)*3, y=int(row); return transpose(mat4
   function clearWebs(p){ for(const w of p.webs) w.parent&&w.parent.remove(w); p.webs.length=0; }
   // swap a crowd instance for a skinned ped (same body, same clothes) so it can play the full reaction
   function promote(a){
-    let p=peds.find(q=>q.state==='reserve'&&q.g===a.g);
-    if(!p){ let bd=-1; for(const q of peds) if(q.g===a.g&&q.state!=='walk'&&q.state!=='reserve'){ const d=q.root.position.distanceTo(a.pos); if(d>bd){bd=d;p=q;} } }
-    if(!p){ let bd=-1; for(const q of peds) if(q.g===a.g&&q.state==='walk'){ const d=q.root.position.distanceTo(a.pos); if(d>bd&&d>40){bd=d;p=q;} } }
+    let p=peds.find(q=>q.state==='reserve'&&q.vid===a.vid);
+    if(!p){ let bd=-1; for(const q of peds) if(q.vid===a.vid&&q.state!=='walk'&&q.state!=='reserve'){ const d=q.root.position.distanceTo(a.pos); if(d>bd){bd=d;p=q;} } }
+    if(!p){ let bd=-1; for(const q of peds) if(q.vid===a.vid&&q.state==='walk'){ const d=q.root.position.distanceTo(a.pos); if(d>bd&&d>40){bd=d;p=q;} } }
     if(!p) return null;
     clearWebs(p); setLook(p,a.look);
     p.root.visible=true; p.root.position.copy(a.pos); p.yaw=a.yaw; p.root.quaternion.setFromAxisAngle(_y,a.yaw);
     p.rect=a.rect; p.per=a.per; p.s=a.s; p.dir=a.dir; p.stand=a.stand; p.speed=a.speed||1.2; p.state='walk'; p.hits=0; p.react=null; p.vel.set(0,0,0); p.theta=0; p.omega=0; p.spin=0;
     p.look.walk=a.stand?p.look.walk:a.clip; if(a.stand) p.look.idle=a.clip;
     const cl=a.fleeT>0?'Jog_Fwd_Loop':a.stand?p.look.idle:p.look.walk; for(const n in p.w){ p.w[n]=n===cl?1:0; p.acts[n].setEffectiveWeight(p.w[n]); }
-    p.acts[cl].time=(a.phase%1)*p.acts[cl].getClip().duration; p.ch.mixer.update(0); p.root.updateMatrixWorld(true);
+    if(!p.acts[cl]) return null; p.acts[cl].time=(a.phase%1)*p.acts[cl].getClip().duration; p.ch.mixer.update(0); p.root.updateMatrixWorld(true);
     a.alive=false; return p;
   }
   // ---------- per-frame skinned peds ----------
@@ -239,8 +201,14 @@ mat4 boneM(float row,float b){ int x=int(b)*3, y=int(row); return transpose(mat4
       for(const sd of [1,-1]){ const a=arm(sd); ik2(a[0],a[1],a[2],hp.clone().add(Lv(sd*.06,.0+.03*sh*sd,.13)),Lv(sd,-.6,-.2),k); }
       rotAxis(B.neck_01,Lv(0,1,0),.35*sh*k); rotAxis(B.spine_03,X,(-.2+.1*Math.sin(t*5))*k*(t<3.2?1:0)); }
     if(r.type==='chest'){ if(r.wall){ const k=clamp(t/.25,0,1); const w=Math.sin(t*7)*Math.exp(-t*.25); // spread-eagled, glued to the wall
-        for(const sd of [1,-1]){ const a=arm(sd); const s0=wpos(a[0],new THREE.Vector3()); ik2(a[0],a[1],a[2],s0.add(Lv(sd*.5,.32,-.05)),Lv(0,-1,0),k); const l=leg(sd); const h0=wpos(l[0],new THREE.Vector3()); ik2(l[0],l[1],l[2],h0.add(Lv(sd*.2,-.85,.05+.12*w*sd)),Lv(0,0,1),k); }
-        rotAxis(B.Head,Lv(0,1,0),.3*Math.sin(t*2.5)*k); }
+        // webbed to the wall (v4b): one arm pinned low against the wall, the other hand tearing at the web on the chest,
+        // knees bent with the feet dangling, back and head slumped forward; it struggles in bursts, not a T or a Y
+        const pin=r.side>0?1:-1;
+        for(const sd of [1,-1]){ const a=arm(sd); const s0=wpos(a[0],new THREE.Vector3()); const tug=.06*Math.sin(t*9+sd)*Math.exp(-t*.3);
+          if(sd===pin) ik2(a[0],a[1],a[2],s0.add(Lv(sd*.30,-.42,-.06)),Lv(sd*.3,-.2,1),k);
+          else ik2(a[0],a[1],a[2],s0.add(Lv(-sd*.18+tug,-.30+tug,.26)),Lv(sd,-.6,-.3),k);
+          const l=leg(sd); const h0=wpos(l[0],new THREE.Vector3()); ik2(l[0],l[1],l[2],h0.add(Lv(sd*.07,-.74,.16+.08*w*sd)),Lv(0,0,1),k); }
+        rotAxis(B.spine_02,X,.22*k); rotAxis(B.spine_03,X,.12*k); rotAxis(B.neck_01,X,.35*k); rotAxis(B.Head,Lv(0,1,0),.4*Math.sin(t*2.2)*k); }
       else if(t>1.3){ const w=Math.sin(t*8)*Math.exp(-(t-1.3)*.3); for(const sd of [1,-1]){ const a=arm(sd); const s0=wpos(a[0],new THREE.Vector3()); ik2(a[0],a[1],a[2],s0.add(Lv(sd*.55,.1,.0)),Lv(0,0,1),.8); } rotAxis(B.thigh_l,X,.25*w); rotAxis(B.thigh_r,X,-.25*w); } }
     if(r.type==='arm'){ const a=arm(r.side); const hipW=wpos(B.pelvis,new THREE.Vector3()).add(Lv(r.side*.2,-.02,.02)); ik2(a[0],a[1],a[2],hipW,Lv(0,0,-1),1);
       const o=arm(-r.side); const s0=wpos(o[0],new THREE.Vector3()); const k=clamp(Math.abs(p.spin)/8,0,1); ik2(o[0],o[1],o[2],s0.add(Lv(-r.side*(.35+.2*k),.15+.3*k+.1*Math.sin(t*7),.25)),Lv(0,-1,-.3),1);

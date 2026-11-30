@@ -10,6 +10,7 @@ export async function loadVehicleModels(P,msg){
   const base=new URL('../assets/veh/',import.meta.url).href;
   const meta=await (await fetch(base+'veh_meta.json')).json();
   const lods= P.lite?[2]: (P.ultra?[0,1,2]:[1,2]);
+  if(P.lite) for(const t of ['minivan','ev','pickup','taxi2']) delete meta[t]; // keep the iPhone download/heap as in v4b (~4.6 MB)
   const L=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const out={meta,lods,geo:{}}; const jobs=[];
   for(const t in meta){ out.geo[t]={}; for(const l of lods) jobs.push(L.loadAsync(`${base}${t}_l${l}.glb`).then(g=>{ const o={}; g.scene.updateMatrixWorld(true); g.scene.traverse(m=>{ if(m.isMesh){ o[m.name]=bake(m.geometry,m.matrixWorld); } }); out.geo[t][l]=o; })); }
@@ -39,7 +40,7 @@ export function makeVehicleMaterials(simTU,setup=m=>m){
           c*=b; }
         else if(t>1.5){ // NYPD-style: white, blue side stripe + light-blue pinstripe
           vec3 b=vec3(.93,.94,.95); float y=vLoc.y; float side=step(.55,abs(vLN.x));
-          if(side>0.&&abs(vLoc.z)<2.35){ if(y>.6&&y<.76) b=uNB; else if(y>.785&&y<.81) b=uNL; } c*=b; }
+          if(side>0.&&abs(vLoc.z)<2.2){ if(y>.64&&y<.84) b=uNB; else if(y>.865&&y<.89) b=uNL; } c*=b; }
         else if(t>.5) c*=vIC;
         diffuseColor.rgb*=c; }`)
       .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=clamp(vColor.a,.03,1.);')
