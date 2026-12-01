@@ -300,3 +300,11 @@ Rules: licences CC0/CC-BY only (record author/licence/url/sha256 in CREDITS.md);
 - Smoke (chk/grab8_cross.log, grab8_climb.log): building crosshair swing anchor 0.05 m from the crosshair hit, 4–16 px on screen (same as t37/t40). Climb g_fit 9.766, mantle to roof 20.5.
 - Stills: shots/v4/ws4_grab8_person_{0aim,1hold_side,2lift_side,3slam_side,4down_side}, ws4_grab8_taxi_{0aim,1hold_side,2yank_side,4after_side}, ws4_grab8_suv_*, ws4_grab8_bus_*, smoke ws4_grab8smoke_*.
 - Caveat: the standing taxi still/measure was a taxi2 already driving away, so it moved only ~2 m (less than the parked SUV). A parked light car skids 5–7 m.
+
+
+### t45 — car pull-in + heave throw (user t44u: "차를 주욱 끌고와서 모션을 통해 6-10m 던지고 싶어") (2026-12-01 KST)
+- Pull-in: while held, a car is reeled toward the hero at up to 5 m/s (speed-controlled, eases off near the hero; the line can also brake it so it stops in front). Web pull cap for cars is Fpull = 16 kN (×air bonus, ≤22 kN). The grabbed car's tyres scrub (μ 0.30 along / 0.60 sideways) while dragged. The whip part is horizontal only now.
+- Throw (RMB / F / 웹 on a car): 0.3 s wind-up (the hero checks the car's slide), then a 0.35 s heave through the centre of mass along the camera's horizontal aim, 15° up, F = 36 kN × sqrt(m/1650) (×up to 1.3 when the hero moves fast in the air), capped at 11 m/s; then the web lets go. The force grows with √m (he braces harder), so Δv ~ m^-0.5 minus tyre friction: heavier is much shorter. People keep the old lift-and-smash slam.
+- Hero motion: faces the target on the ground; while holding: braced stance (lead foot forward), leans back, both hands hauling on the line. Wind-up: twists away, hands to the far hip. Heave: twists through, lunges forward, both arms whip out and up. Camera shake on release.
+- Measured (chk/grab9a2.log; 1.2 s pull, then throw, settle 2.5 s): taxi2 1650 kg pull-in 1.6 m (it was rolling away) → throw 8.2 m (6.9 m/s, lift 0.02 m, tilt 0°); hatch 1250 kg pull-in 4.9 m → 10.5 m (7.9 m/s); SUV 2000 kg 4.3 m → 5.5 m; pickup 2300 kg 3.8 m → 4.3 m. Car overlaps >5 cm 0, people inside cars 0, ped minimum distance 0.60–0.70 m.
+- Not measured in this pass (shipped on request): van, truck, bus, person slam. Expected from the formula: van ~3 m, truck ~1 m, bus ~0.5 m. No new stills.

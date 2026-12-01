@@ -10,7 +10,7 @@ const Y=new THREE.Vector3(0,1,0);
 // real-world-ish curb masses (kg)
 export const MASS={hatch:1250,sedan:1500,ev:1800,wagon:1600,taxi:1550,taxi2:1650,police:1900,suv:2000,minivan:2100,pickup:2300,van:3000,truck:7500,bus:13000};
 export function makeGrab({npcs,city,hero,web,P}){
-  const G=P.grab={F:10000,Fmax:22000,vehPerp:.3,airK:.8,slamK:1.5,mHero:1500,heroAcc:25,omega:7,zeta:.8,reel:6,aMax:60,vMax:14,blend:.35,...(P.grab||{})};
+  const G=P.grab={F:10000,Fmax:22000,vehPerp:.3,airK:.8,slamK:1.5,Fpull:16000,vReel:5,Fthrow:36000,throwExp:.5,wind:.3,heave:.35,throwUp:.26,vThrow:11,airThrow:.3,scrubA:.3,scrubS:.6,mHero:1500,heroAcc:25,omega:7,zeta:.8,reel:6,aMax:60,vMax:14,blend:.35,...(P.grab||{})};
   const X=npcs.X; const g=9.81;
   let cur=null; // bound target
   const bodies=[]; // vehicles / peds currently simulated (bound or thrown)
@@ -46,7 +46,7 @@ export function makeGrab({npcs,city,hero,web,P}){
       const f=tC.set(0,N,0);
       // tyre friction (bottom corners while upright): low along the car (brakes), high sideways; body sliding: isotropic
       const vtx=vp.x, vtz=vp.z; if(upright&&c[1]===0){ const fl=Math.hypot(fw.x,fw.z)||1, ax=fw.x/fl, az=fw.z/fl; const vf=vtx*ax+vtz*az, vl=-vtx*az+vtz*ax;
-          const ff=-.35*N*clamp(vf/.1,-1,1), fl2=-.85*N*clamp(vl/.1,-1,1); f.x+=ff*ax-fl2*az; f.z+=ff*az+fl2*ax; }
+          const ff=-(b.held?G.scrubA:.35)*N*clamp(vf/.1,-1,1), fl2=-(b.held?G.scrubS:.85)*N*clamp(vl/.1,-1,1); f.x+=ff*ax-fl2*az; f.z+=ff*az+fl2*ax; }
       else { const vt=Math.hypot(vtx,vtz); if(vt>1e-6){ const k=-.55*N*Math.min(1,vt/.1)/vt; f.x+=vtx*k; f.z+=vtz*k; } }
       fA.add(f); tq.add(tB.crossVectors(tA,f)); }
     b.vel.addScaledVector(fA,h/m); b.w.add(invI(b,tq.multiplyScalar(h))); b.w.multiplyScalar(Math.exp(-.4*h));
@@ -127,11 +127,11 @@ export function makeGrab({npcs,city,hero,web,P}){
       const ex=[T.W/2-Math.abs(L.x),T.H-L.y,T.L/2-Math.abs(L.z)]; const mi=ex.indexOf(Math.min(...ex)); const nrm=new THREE.Vector3(mi===0?Math.sign(L.x)||1:0,mi===1?1:0,mi===2?Math.sign(L.z)||1:0);
       web.splat(b.v.body,L.clone(),nrm,.6); b.bindL=L.sub(tA.set(0,b.ch,0)); } // bind point in the body (COM) frame
     const H=hero.hand; const B=bindPoint(b,new THREE.Vector3());
-    cur={b,h,Lh:Math.max(2,H.distanceTo(B)),slamT:-1,t:0,strain:0}; cur.off=B.clone().sub(tA.copy(H).addScaledVector(IN.aimD,cur.Lh)); stats.toHero=H.clone().sub(B).setY(0).normalize(); stats.pullDv=0; stats.peakF=0; stats.peakDv=0; stats.peakV=0; stats.maxH=b.c.y; stats.maxTilt=0; stats.v0.copy(b.vel); stats.y0=b.c.y; stats.c0=b.c.clone(); stats.m=b.m; stats.type=b.kind==='veh'?b.v.type:'person'; stats.slams=0; stats.tumble=false; stats.t0=fr;
+    cur={b,h,Lh:Math.max(2,H.distanceTo(B)),slamT:-1,t:0,strain:0}; cur.off=B.clone().sub(tA.copy(H).addScaledVector(IN.aimD,cur.Lh)); stats.toHero=H.clone().sub(B).setY(0).normalize(); stats.pullDv=0; stats.peakF=0; stats.peakDv=0; stats.peakV=0; stats.maxH=b.c.y; stats.maxTilt=0; stats.v0.copy(b.vel); stats.y0=b.c.y; stats.c0=b.c.clone(); stats.m=b.m; stats.type=b.kind==='veh'?b.v.type:'person'; stats.slams=0; stats.tumble=false; stats.t0=fr; stats.thrown=null; stats.pullDisp=0; stats.throwDist=0;
     ev.push({e:'bind',kind:b.kind,type:stats.type,m:b.m}); return true; }
   function bindPoint(b,out){ if(b.kind==='veh') return out.copy(b.bindL).applyQuaternion(b.q).add(b.c); return out.copy(b.c).addScaledVector(b.axis,b.along); }
   function release(why){ if(!cur) return; const b=cur.b; b.held=false; b.phase=b.kind==='ped'?'free':'thrown'; if(b.kind==='veh') b.v.state='thrown'; b.rest=0; ev.push({e:'release',why,v:b.vel.length()}); cur=null; }
-  function slam(){ if(!cur||cur.slamT>=0) return false; cur.slamT=0; ev.push({e:'slam'}); return true; }
+  function slam(){ if(!cur||cur.slamT>=0) return false; cur.slamT=0; cur.tdir=null; ev.push({e:'slam'}); return true; }
   // ---------- per-frame ----------
   const IN={held:false,aimD:new THREE.Vector3(0,0,-1)};
   function holdTarget(out){ const H=hero.hand, b=cur.b, fh=tA.copy(IN.aimD).setY(0); if(fh.lengthSq()<1e-4) fh.set(-Math.sin(hero.yaw),0,-Math.cos(hero.yaw)); fh.normalize();
@@ -139,6 +139,19 @@ export function makeGrab({npcs,city,hero,web,P}){
       if(s<1) return out.copy(H).addScaledVector(fh,b.kind==='veh'?b.v.T.L*.5+5:5).setY(city.groundY(H.x,H.z)-6); // ...and smash it into the ground in front
       cur.slamT=-1; cur.Lh=Math.max(cur.Lmin,H.distanceTo(bindPoint(b,tB))); cur.off=null; }
     out.copy(H).addScaledVector(IN.aimD,cur.Lh); if(cur.off) out.addScaledVector(cur.off,Math.exp(-cur.t/G.blend)); return out; }
+  // t45 car throw: wind (pull it in hard on the line) -> heave (hero twists and hurls it through the centre of mass) -> let go.
+  // Heave force grows with sqrt(mass) (he braces harder for a heavier car) but far slower than the mass, so dv ~ m^-0.5 minus tyre friction: heavier = much shorter.
+  function throwForce(b,heroAir){ const s=cur.slamT, H=hero.hand, Bp=bindPoint(b,new THREE.Vector3());
+    const am=heroAir?1+clamp(hero.vel.length()/40,0,G.airThrow):1;
+    if(s<G.wind){ const f=tE.copy(b.vel).setY(0).multiplyScalar(-b.m*8); const fl=f.length(), c=G.Fpull*1.3*am; if(fl>c) f.multiplyScalar(c/fl); return [f.clone(),b.c.clone()]; } // wind-up: he checks the car's slide so the heave starts from rest
+    if(s<G.wind+G.heave){ if(!cur.tdir){ const fh=tA.copy(IN.aimD).setY(0); if(fh.lengthSq()<1e-4) fh.set(-Math.sin(hero.yaw),0,-Math.cos(hero.yaw)); fh.normalize();
+        cur.tdir=fh.multiplyScalar(Math.cos(G.throwUp)).setY(Math.sin(G.throwUp)).clone(); stats.throwC0=b.c.clone(); stats.pullDisp=b.c.distanceTo(stats.c0); stats.thrown=b; stats.throwDist=0; stats.throwLift=0; stats.throwTilt=0; stats.throwV=0; stats.ty0=b.c.y; }
+      if(b.vel.dot(cur.tdir)>G.vThrow) return [null,null];
+      return [cur.tdir.clone().multiplyScalar(G.Fthrow*Math.pow(b.m/1650,G.throwExp)*am),b.c.clone()]; }
+    return [null,null]; }
+  function pose(){ if(!cur) return null; const b=cur.b, s=cur.slamT, veh=b.kind==='veh';
+    const ph=s<0?0:veh?(s<G.wind?.5*s/G.wind:.5+.5*clamp((s-G.wind)/G.heave,0,1)):clamp(s,0,1);
+    return {veh,load:clamp(cur.strain*2+(veh?.5:.2),0,1),phase:ph,throwing:s>=0,target:bindPoint(b,new THREE.Vector3()),m:b.m}; }
   let fr=0;
   function step(dt){ ev.length=0; fr++;
     if(cur&&!IN.held) release('button');
@@ -150,10 +163,11 @@ export function makeGrab({npcs,city,hero,web,P}){
     if(cur){ const b=cur.b; cur.t+=dt; if(cur.slamT>=0) cur.slamT+=dt; cur.Lmin=b.kind==='veh'?3.5+b.v.T.L*.5:5; if(cur.slamT<0) cur.Lh=Math.max(cur.Lmin,cur.Lh-G.reel*dt); }
     for(let s=0;s<nsub;s++){
       for(const b of bodies){ let F=null, Fp=null;
-        if(cur&&cur.b===b){ const Bp=bindPoint(b,new THREE.Vector3()); const Ph=holdTarget(new THREE.Vector3()); const om=G.omega, z=G.zeta;
+        if(cur&&cur.b===b&&b.kind==='veh'&&cur.slamT>=0){ const r=throwForce(b,heroAir); F=r[0]; Fp=r[1]; if(F){ if(F.length()>stats.peakF) stats.peakF=F.length(); Fsum=F; } ropeDir=tB.subVectors(H,bindPoint(b,tD)).normalize().clone(); }
+        else if(cur&&cur.b===b){ const Bp=bindPoint(b,new THREE.Vector3()); const Ph=holdTarget(new THREE.Vector3()); const om=G.omega, z=G.zeta;
           const a=Ph.sub(Bp).multiplyScalar(om*om).addScaledVector(tC.subVectors(hero.vel,b.vel),2*z*om); a.y+=g;
-          const cap=G.F*(heroAir?1+clamp(hero.vel.length()/25,0,G.airK):1)*(cur.slamT>=0?G.slamK:1);
-          { const al=a.length(), am=G.aMax; if(al>am) a.multiplyScalar(am/al); const vl=b.vel.length(); if(vl>G.vMax){ const ad=a.dot(b.vel)/vl; if(ad>0) a.addScaledVector(b.vel,-ad/vl); } } /* arm speed: <=60 m/s^2; the web stops speeding a body up past 14 m/s */ F=a.multiplyScalar(b.m); if(b.kind==='veh'){ /* a car is pulled like on a rope: tension only along the line toward the hand (slack inside reel length), plus a weak sideways whip */ const rd=tD.subVectors(H,Bp); const rl=rd.length(); rd.divideScalar(rl||1); const fa=F.dot(rd); const perp=tE.copy(F).addScaledVector(rd,-fa).multiplyScalar(G.vehPerp); F.copy(rd).multiplyScalar(rl>cur.Lmin?Math.max(0,fa):0).add(perp); } const fl=F.length(); const capE=Math.min(cap,G.Fmax); if(fl>capE) F.multiplyScalar(capE/fl); cur.strain=fl>Math.min(cap,G.Fmax)?cur.strain+h:Math.max(0,cur.strain-h*2);
+          const cap=(b.kind==='veh'?G.Fpull:G.F)*(heroAir?1+clamp(hero.vel.length()/25,0,G.airK):1)*(cur.slamT>=0?G.slamK:1);
+          { const al=a.length(), am=G.aMax; if(al>am) a.multiplyScalar(am/al); const vl=b.vel.length(); if(vl>G.vMax){ const ad=a.dot(b.vel)/vl; if(ad>0) a.addScaledVector(b.vel,-ad/vl); } } /* arm speed: <=60 m/s^2; the web stops speeding a body up past 14 m/s */ F=a.multiplyScalar(b.m); if(b.kind==='veh'){ /* a car is pulled like on a rope: tension only along the line toward the hand (slack inside reel length), plus a weak sideways whip */ const rd=tD.subVectors(H,Bp); const rl=rd.length(); rd.divideScalar(rl||1); const fa=F.dot(rd); const perp=tE.copy(F).addScaledVector(rd,-fa).multiplyScalar(G.vehPerp); perp.y=0; /* t45: reel it in at up to vReel, easing off near the hero; the line can also check it (brake) so it stops in front of him */ const vin=b.vel.dot(rd), vdes=clamp((rl-cur.Lmin)*1.5,0,G.vReel); F.copy(rd).multiplyScalar(b.m*(vdes-vin)*6).add(perp); } const fl=F.length(); const capE=Math.min(cap,G.Fmax); if(fl>capE) F.multiplyScalar(capE/fl); cur.strain=fl>Math.min(cap,G.Fmax)?cur.strain+h:Math.max(0,cur.strain-h*2);
           if(F.length()>stats.peakF) stats.peakF=F.length(); Fp=Bp; Fsum=F; ropeDir=tB.subVectors(H,Bp).normalize().clone(); }
         if(b.kind==='veh') stepVeh(b,h,F,Fp); else stepPed(b,h,F); }
       if(Fsum&&heroAir){ const ac=Math.min(G.heroAcc,Fsum.length()/G.mHero); hero.vel.addScaledVector(tA.copy(Fsum).normalize(),-ac*h); }
@@ -165,6 +179,8 @@ export function makeGrab({npcs,city,hero,web,P}){
           if(b.rest>.3&&Math.abs(fw.y)>.75){ const rt=tC.set(1,0,0).applyQuaternion(b.q); b.w.addScaledVector(rt,(fw.y>0?1:-1)*.9); b.rest=0; } else if(b.rest>.6){ settle(b); } } }
       else { if(b.held){ if(b.onGround&&b.vel.length()<2.5&&!b.yanked) b.phase='held'; } poseUpdate(b,dt,b.held?ropeDir:null); if(cur&&cur.b===b) stats.maxTilt=Math.max(stats.maxTilt,b.p.theta); }
       if(cur&&cur.b===b){ const dv=tA.subVectors(b.vel,stats.v0).length(); if(dv>stats.peakDv) stats.peakDv=dv; stats.peakV=Math.max(stats.peakV,b.vel.length()); stats.pullDv=Math.max(stats.pullDv,tA.subVectors(b.vel,stats.v0).dot(stats.toHero)); stats.maxH=Math.max(stats.maxH,b.c.y); stats.disp=b.c.distanceTo(stats.c0); } }
+    if(cur&&cur.b.kind==='veh'&&cur.slamT>=G.wind+G.heave){ stats.throwV=cur.b.vel.length(); release('throw'); }
+    { const t=stats.thrown; if(t){ stats.throwDist=Math.hypot(t.c.x-stats.throwC0.x,t.c.z-stats.throwC0.z); stats.throwLift=Math.max(stats.throwLift,t.c.y-stats.ty0); const up=Y.clone().applyQuaternion(t.q); stats.throwTilt=Math.max(stats.throwTilt,Math.acos(clamp(up.y,-1,1))); stats.throwV=Math.max(stats.throwV,t.vel.length()); } }
     for(let i=bodies.length-1;i>=0;i--) if(bodies[i].done) bodies.splice(i,1);
     // airborne hero at the end of the line: the rope stops him in proportion to what's on the other end (a bus ~ an anchor, a person ~ nothing)
     if(cur&&heroAir){ const Bp=bindPoint(cur.b,tB), n=tA.subVectors(hero.pos,Bp); const d=n.length(); if(d>cur.Lh+1.5){ n.divideScalar(d); const vr=hero.vel.dot(n)-cur.b.vel.dot(n); if(vr>0) hero.vel.addScaledVector(n,-vr*cur.b.m/(cur.b.m+G.mHero)); } }
@@ -178,5 +194,5 @@ export function makeGrab({npcs,city,hero,web,P}){
   function settle(b){ const v=b.v; b.done=true; v.gb=null; v.phys=false; v.state='wreck'; v.wreckT=0; v.vf=0; v.vl=0; v.yv=0; syncVeh(b); if(!wrecks.includes(v)) wrecks.push(v); }
   let rk=0; function restoreTick(dt){ for(const v of wrecks) v.wreckT+=dt; if((rk=(rk+1)%30)) return;
     for(let i=wrecks.length-1;i>=0;i--){ const v=wrecks[i]; if(v.state!=='wreck'){ wrecks.splice(i,1); continue; } if(v.wreckT<30) continue; if(X.restore(v)) wrecks.splice(i,1); } }
-  return {step,bind,release,slam,pointOf,input:IN,bodies,stats,ev,wrecks,get cur(){return cur;},get active(){return !!cur;},bindPoint:(o=new THREE.Vector3())=>cur?bindPoint(cur.b,o):null,MASS,G};
+  return {step,bind,release,slam,pose,pointOf,input:IN,bodies,stats,ev,wrecks,get cur(){return cur;},get active(){return !!cur;},bindPoint:(o=new THREE.Vector3())=>cur?bindPoint(cur.b,o):null,MASS,G};
 }

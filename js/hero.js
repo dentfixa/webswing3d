@@ -364,6 +364,7 @@ export class Hero{
     if(this.mode==='ground'){ if(hs>.5){ const ty=Math.atan2(v.x,v.z); this.yaw=lerpAng(this.yaw,ty,damp(12,dt)); } }
     else if(hs>1 && this.mode!=='climb') this.yaw=lerpAng(this.yaw,Math.atan2(v.x,v.z),damp(5,dt));
     if(this.fp && this.mode!=='swing' && this.fpYaw!==undefined) this.yaw=this.fpYaw;
+    else if(this.grabPose&&this.mode==='ground'){ const d=this.grabPose.target.clone().sub(this.pos); if(d.x*d.x+d.z*d.z>.25) this.yaw=lerpAng(this.yaw,Math.atan2(d.x,d.z),damp(10,dt)); } // t45: face what's on the web
     const target=new THREE.Quaternion();
     if(this.mode==='swing'||this.mode==='zip'){
       // lean into the arc: body axis follows the rope, more so under tension
@@ -447,6 +448,26 @@ export class Hero{
     // shooting arm aims at the target
     if(this.shootT>0){ const k=clamp(this.shootT/.1,0,1); const a=this.shootArm>0?[B.upperarm_l,B.lowerarm_l,B.hand_l]:[B.upperarm_r,B.lowerarm_r,B.hand_r];
       const s0=wpos(a[0],new THREE.Vector3()); ik2(a[0],a[1],a[2],s0.add(this.shootDir.clone().multiplyScalar(.6)),Lv(0,-1,-.2),k); }
+    // t45 web-grab body: brace + lean back and haul with both hands while holding; on 패대기/throw wind up (twist away, hands to the hip) then heave through (twist, lunge, arms whip out)
+    { const gp=this.grabPose; this.wGrab=(this.wGrab||0)+((gp&&this.mode!=='climb'&&this.mode!=='swing'?1:0)-(this.wGrab||0))*damp(10,dt);
+      if(gp&&this.wGrab>.02){ const w=this.wGrab, Yw=Lv(0,1,0), ph=gp.phase;
+        const wind=gp.throwing?(gp.veh?(ph<.5?ph/.5:Math.max(0,1-(ph-.5)/.12)):Math.sin(Math.PI*clamp(ph/.4,0,1))):0;
+        const heave=gp.throwing?(gp.veh?(ph>.5?Math.sin(Math.PI*clamp((ph-.5)/.5*.85+.15,0,1)):0):(ph>.4?Math.sin(Math.PI*clamp((ph-.4)/.6,0,1)):0)):0;
+        this.grabWind=wind; this.grabHeave=heave;
+        const lean=(.16+.2*gp.load)*(1-heave)+.3*wind-.5*heave, twist=.6*wind-.8*heave;
+        for(const b of [B.spine_01,B.spine_02,B.spine_03]){ rotAxis(b,X,-lean*w/3); rotAxis(b,Yw,twist*w/3); }
+        rotAxis(B.neck_01,X,(lean*.4)*w); rotAxis(B.neck_01,Yw,-twist*.5*w);
+        const ra=this.shootArm>0?[B.upperarm_l,B.lowerarm_l,B.hand_l]:[B.upperarm_r,B.lowerarm_r,B.hand_r], fa=this.shootArm>0?[B.upperarm_r,B.lowerarm_r,B.hand_r]:[B.upperarm_l,B.lowerarm_l,B.hand_l];
+        const s1=wpos(ra[0],new THREE.Vector3()), s2=wpos(fa[0],new THREE.Vector3()), mid=s1.clone().add(s2).multiplyScalar(.5);
+        const rd=gp.target.clone().sub(mid).normalize(); const sd=this.shootArm>0?1:-1;
+        const haul=mid.clone().addScaledVector(rd,.42-.16*gp.load).add(Lv(0,-.12,0));            // hands on the line in front of the chest, hauling
+        const hip=mid.clone().add(Lv(-sd*.3,-.42,-.05)).addScaledVector(rd,.15);                   // wound up at the hip, away from the target
+        const out=mid.clone().addScaledVector(rd.clone().add(Lv(0,.45,0)).normalize(),.62);       // whipped out and up toward the throw
+        const hp=haul.clone().lerp(hip,wind).lerp(out,heave);
+        ik2(ra[0],ra[1],ra[2],hp.clone().addScaledVector(rd,.05),Lv(sd*.3,-.7,-1),w); ik2(fa[0],fa[1],fa[2],hp.clone().addScaledVector(rd,-.06).add(Lv(0,-.03,0)),Lv(-sd*.3,-.7,-1),w);
+        if(this.mode==='ground'){ for(const k of [1,-1]){ const th=k>0?B.thigh_l:B.thigh_r, ca=k>0?B.calf_l:B.calf_r, ft=k>0?B.foot_l:B.foot_r; const front=k===sd;
+            const o=new THREE.Vector3(k*.17,front?-.8:-.78,front?.34+.18*heave-.08*wind:-.36+.12*heave);
+            ik2(th,ca,ft,wpos(th,new THREE.Vector3()).add(Lv(o.x,o.y,o.z)),Lv(0,.1,1),w); } } } }
     this.handWorld(this.mode==='swing'||this.mode==='zip'?this.ropeArm:this.shootArm,this.hand); this.handWorld(-this.ropeArm,this.hand2); // rope leaves the lead hand; in a two-hand grip the other hand holds just below it
     wpos(B.Head,this.headPos);
   }

@@ -221,11 +221,12 @@ function frame(dt,render=true){
   if(hero.webFly&&hero.mode!=='swing'){ const W=hero.webFly; if(!web.ropeState.on) web.ropeAttach(hero.hand,W.tip,1); web.ropeState.shoot=1; web.ropeState.len=Math.max(1,hero.hand.distanceTo(W.tip)); web.ropeState.anchor.copy(W.tip); }
   else if(hero.mode==='swing'||hero.mode==='zip'){ if(!web.ropeState.on) web.ropeAttach(hero.hand,hero.anchor,hero.L-.6); web.ropeState.len=Math.max(3,hero.L-.6); web.ropeState.anchor.copy(hero.anchor); }
   else if(web.ropeState.on&&!(grab&&grab.active)) web.ropeRelease();
-  grab.input.held=I.swing; grab.input.aimD.copy(hero.aimD);
+  grab.input.held=I.swing; grab.input.aimD.copy(hero.aimD); hero.grabPose=grab.pose();
   npcs.update(dt,hero.pos,camera.position);
   for(const e of grab.ev){ if(e.e==='bind'){ cam.shake=Math.max(cam.shake,.35); toast(e.kind==='veh'?`${VNAME[e.type]||'차'} 묶음 (${(e.m/1000).toFixed(1)} t) — 마우스로 휘두르기 · 우클릭/F 패대기 · 떼면 던지기`:'사람 묶음 — 마우스로 휘두르기 · 우클릭/F 패대기 · 떼면 던지기'); }
     else if(e.e==='impact'){ cam.shake=Math.max(cam.shake,Math.min(1,e.v/(e.kind==='veh'?14:20))); if(e.kind==='veh') cam.punch+=Math.min(4,e.v*.3); }
-    else if(e.e==='release'&&e.why==='snap') toast('너무 무거워서 웹이 끊어졌어요'); }
+    else if(e.e==='release'&&e.why==='snap') toast('너무 무거워서 웹이 끊어졌어요');
+    else if(e.e==='release'&&e.why==='throw'){ cam.shake=Math.max(cam.shake,.5); cam.punch+=3; } }
   if(grab.active){ const B=grab.bindPoint(); if(!web.ropeState.on) web.ropeAttach(hero.hand,B,1); web.ropeState.shoot=1; web.ropeState.anchor.copy(B); web.ropeState.len=Math.max(1,hero.hand.distanceTo(B)*.985); }
   if(!window.APP.freeCam) updateCamera(dt);
   if(shootReq){ shootReq=false; if(grab&&grab.active) grab.slam(); else doShoot(); }
