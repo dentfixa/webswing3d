@@ -23,6 +23,7 @@ const GLASS_T=['#3f7fae','#2a6f86','#4f9ab0','#5d86a8','#3c6a5e','#6a8f9a','#2f7
 const MODERN=['#e6e1d6','#c9ccce','#8e9396','#efe9dc','#b5a58d','#c86f4a','#5c6b73'];
 const TRIM=['#f2ede2','#e8dcc2','#1f3a2b','#141414','#7a2a22','#d8d2c4','#2b3a55'];
 const SIGN=['#e63946','#f4a261','#2a9d8f','#e9c46a','#3a86ff','#ff006e','#8338ec','#06d6a0','#ffbe0b','#fb5607','#118ab2','#ef476f'];
+const APT=['#b5654a','#c47a55','#d8c3a0','#c9b18f','#a0522d','#d2b48c','#e3d5bd','#9c6b4e','#bfa58a','#cfc6b8','#b8806a','#8f5b45','#c2a184'];
 const AWN=['#b3202a','#1f6b3a','#1d3b78','#d0661a','#6b1f5e','#127a7a','#c9a21d','#2b2b2b','#8a1c1c'];
 
 export function buildCity(scene,G,P,R){
@@ -46,6 +47,24 @@ export function buildCity(scene,G,P,R){
   const cx0=G.avX(0), cz0=G.stZ(0);
   const centreA=(G.NA-1)/2, centreS=(G.NS-1)/2;
   const parks=new Set(P.parks||[]);
+  // t46: the old map is the downtown core; the big park and the apartment districts are around it
+  const OLD=P.old||{i0:0,i1:G.NA-1,j0:0,j1:G.NS-1}, BP=P.bigPark||null; const randA=rng(7654321);
+  const inOld=(i,j)=>i>=OLD.i0&&i<OLD.i1&&j>=OLD.j0&&j<OLD.j1, inBP=(i,j)=>!!BP&&i>=BP.i0&&i<BP.i1&&j>=BP.j0&&j<BP.j1;
+  const aptStats={blocks:0,buildings:0};
+  const PR=BP?{x0:G.avX(BP.i0)+G.AVR/2+G.SW_A,x1:G.avX(BP.i1)-G.AVR/2-G.SW_A,z0:G.stZ(BP.j0)+G.STR/2+G.SW_S,z1:G.stZ(BP.j1)-G.STR/2-G.SW_S}:null;
+  // NYC-style residential blocks: brick/pre-war walk-up rows, courtyard mid-rise rings, modern towers with balcony bands on a plaza
+  function apartments(b,r){ const {lx0,lx1,lz0,lz1}=b; const st=r(); const pc=()=>APT[Math.floor(r()*APT.length)]; aptStats.blocks++;
+    const B2=(tp,x0,z0,x1,z1,H,face,c)=>{ building(tp,x0,z0,x1,z1,H,r,face,b,c); aptStats.buildings++; };
+    if(st<.38){ for(const side of [-1,1]){ let x=lx0; const d=14+r()*6; const z0=side<0?lz0:lz1-d, z1=side<0?lz0+d:lz1;
+        while(x<lx1-4){ let w=12+r()*14; if(x+w>lx1-6) w=lx1-x; const tp=r()<.55?TYPE.BRICK:TYPE.PREWAR; const fl=tp===TYPE.BRICK?5+Math.floor(r()*3):7+Math.floor(r()*6);
+          B2(tp,x+.15,z0+.1,x+w-.15,z1-.1,4.5+fl*(tp===TYPE.BRICK?3.2:3.4),side,pc()); x+=w; } } }
+    else if(st<.75){ const fl=8+Math.floor(r()*7), H=4.5+fl*3.3, d=16; const tp=r()<.5?TYPE.PREWAR:TYPE.BRICK; const c=pc(); const segs=3, L=(lx1-lx0)/segs;
+      for(const side of [-1,1]){ const z0=side<0?lz0:lz1-d, z1=side<0?lz0+d:lz1; for(let k=0;k<segs;k++) B2(tp,lx0+k*L+.15,z0+.1,lx0+(k+1)*L-.15,z1-.1,H+(r()<.3?3.3*(1+Math.floor(r()*3)):0),side,c); }
+      for(const xs of [[lx0,lx0+d],[lx1-d,lx1]]) B2(tp,xs[0]+.1,lz0+d+.1,xs[1]-.1,lz1-d-.1,H,0,c); }
+    else { const n=2+Math.floor(r()*2), L=(lx1-lx0)/n; const bc=hex('#d9d4cc');
+      for(let k=0;k<n;k++){ const w=Math.min(26,L-10), d=Math.min(22,lz1-lz0-12); const cx=lx0+L*(k+.5)+(r()-.5)*4, cz=(lz0+lz1)/2+(r()-.5)*Math.max(0,lz1-lz0-d-8);
+        const fl=16+Math.floor(r()*16), fh=3.1, H=4.5+fl*fh, x0=cx-w/2, x1=cx+w/2, z0=cz-d/2, z1=cz+d/2; B2(TYPE.MODERN,x0,z0,x1,z1,H,0,pc());
+        const bx0=x0+w*.18, bx1=x1-w*.18; for(let y=4.5+fh;y<H-2;y+=fh*2){ mbox(bx0,y-.15,z0-1.3,bx1,y+.25,z0,bc,false,false); mbox(bx0,y-.15,z1,bx1,y+.25,z1+1.3,bc,false,false); } } } }
   const blocks=[]; let detailOn=true;
   const WIN={0:{lx:.29,hx:.71,ly:.2,hy:.8,gfh:4.5},1:{lx:.3,hx:.7,ly:.18,hy:.82,gfh:4.5},2:{lx:.2,hx:.8,ly:.14,hy:.9,gfh:6}};
   const frames={0:[],1:[],2:[]}, fins=[], props=[];
@@ -53,9 +72,10 @@ export function buildCity(scene,G,P,R){
   for(let i=0;i<G.NA-1;i++)for(let j=0;j<G.NS-1;j++){
     const bx0=G.avX(i)+G.AVR/2, bx1=G.avX(i+1)-G.AVR/2, bz0=G.stZ(j)+G.STR/2, bz1=G.stZ(j+1)-G.STR/2;
     const lx0=bx0+G.SW_A, lx1=bx1-G.SW_A, lz0=bz0+G.SW_S, lz1=bz1-G.SW_S;
-    const key=i+','+j; const park=parks.has(key);
-    blocks.push({i,j,bx0,bx1,bz0,bz1,lx0,lx1,lz0,lz1,park});
+    const key=i+','+j; const big=inBP(i,j); const park=parks.has(key)||big; const apt=!park&&!inOld(i,j);
+    blocks.push({i,j,bx0,bx1,bz0,bz1,lx0,lx1,lz0,lz1,park,big,apt});
     if(park) continue;
+    if(apt){ detailOn=false; apartments(blocks[blocks.length-1],randA); continue; } // t46: residential districts around the old downtown
     detailOn = i>=G.coreA[0] && i<G.coreA[1] && j>=G.coreS[0] && j<G.coreS[1];
     // density from distance to midtown centre (+ a downtown cluster)
     const mx=(lx0+lx1)/2, mz=(lz0+lz1)/2;
@@ -117,7 +137,7 @@ export function buildCity(scene,G,P,R){
     // pilasters between shop bays
     for(let x=x0;x<=x1+.01;x+=Math.max(3,(x1-x0)/Math.max(1,Math.round((x1-x0)/4)))) mbox(Math.min(x,x1-.35),.15,Math.min(z,z+s*.12),Math.min(x,x1-.35)+.35,3.4,Math.max(z,z+s*.12),hex('#2a2827'));
   }
-  function building(type,x0,z0,x1,z1,H,rand,face,blk){
+  function building(type,x0,z0,x1,z1,H,rand,face,blk,colO){
     const seed=Math.floor(rand()*997);
     let col, tint=hex(GLASS_T[Math.floor(rand()*GLASS_T.length)]), fh, bw;
     if(type===TYPE.BRICK){col=hex(BRICKS[Math.floor(rand()*BRICKS.length)]);fh=3.2;bw=2.4+rand()*0.6;}
@@ -125,6 +145,7 @@ export function buildCity(scene,G,P,R){
     else if(type===TYPE.DECO){col=hex(DECO[Math.floor(rand()*DECO.length)]);fh=3.6;bw=1.7+rand()*0.5;}
     else if(type===TYPE.GLASS){col=hex('#9aa3a8');fh=4.0;bw=1.5;}
     else {col=hex(MODERN[Math.floor(rand()*MODERN.length)]);fh=3.7;bw=1.5+rand()*1.5;}
+    if(colO) col=hex(colO);
     const base=0.15; const g=[tint.r,tint.g,tint.b,base];
     const F=(t)=>[t,fh,bw,seed];
     const y0=base;
@@ -185,7 +206,7 @@ export function buildCity(scene,G,P,R){
         }
       }
       const area=(x1-x0)*(z1-z0);
-      if((type===TYPE.PREWAR||type===TYPE.BRICK&&H>16) && rand()<0.55 && area>60){
+      if((type===TYPE.PREWAR||type===TYPE.BRICK&&H>16) && (!(blk&&blk.apt)||rand()<.3) && rand()<0.55 && area>60){
         waterTowers.push([x0+1.8+rand()*Math.max(0.1,x1-x0-3.6), H+0.6, z0+1.8+rand()*Math.max(0.1,z1-z0-3.6), rand()]);
       }
       // rooftop clutter: stair bulkhead, HVAC, vents
@@ -194,27 +215,55 @@ export function buildCity(scene,G,P,R){
       if(rand()<.5){const hx=x0+(x1-x0)*rand(),hz=z0+(z1-z0)*rand(); mbox(hx,H,hz,hx+.35,H+1.6,hz+.35,hex('#5a5c5e'));}
     }
   }
+  // ---------- t46 big park: lawn, paths, pond, plaza + fountain, benches, lamps, tall mature trees (web-swingable colliders) ----------
+  const parkTrees=[]; const parkStats={trees:0,benches:0,lamps:0};
+  if(PR){ const {x0,x1,z0,z1}=PR, Y=.32, pr=rng(31337), pathC=hex('#bdb5a4'), paths=[], W=4, ins=14;
+    const addPath=(a,b,c,d)=>{ paths.push([a,b,c,d]); mbox(a,Y,b,c,Y+.05,d,pathC,false,false); };
+    addPath(x0+ins,z0+ins,x1-ins,z0+ins+W); addPath(x0+ins,z1-ins-W,x1-ins,z1-ins); addPath(x0+ins,z0+ins,x0+ins+W,z1-ins); addPath(x1-ins-W,z0+ins,x1-ins,z1-ins);
+    const cxm=(x0+x1)/2, czm=(z0+z1)/2; addPath(cxm-W/2,z0,cxm+W/2,z1);
+    for(let k=1;k<4;k++){ const z=z0+(z1-z0)*k/4; addPath(x0,z-W/2,x1,z+W/2); }
+    const pw=Math.min(150,(x1-x0)*.28), pd=Math.min(90,(z1-z0)*.2), pcx=x0+(x1-x0)*.73, pcz=z0+(z1-z0)*.375;
+    const pond=[pcx-pw/2,pcz-pd/2,pcx+pw/2,pcz+pd/2]; const rim=hex('#8d887c');
+    mbox(pond[0],Y-.05,pond[1],pond[2],Y+.02,pond[3],hex('#2c5565'),false,false);
+    mbox(pond[0]-1,Y,pond[1]-1,pond[2]+1,Y+.35,pond[1],rim,false,false); mbox(pond[0]-1,Y,pond[3],pond[2]+1,Y+.35,pond[3]+1,rim,false,false);
+    mbox(pond[0]-1,Y,pond[1],pond[0],Y+.35,pond[3],rim,false,false); mbox(pond[2],Y,pond[1],pond[2]+1,Y+.35,pond[3],rim,false,false);
+    const pl=[cxm-20,czm-20,cxm+20,czm+20]; mbox(pl[0],Y,pl[1],pl[2],Y+.06,pl[3],hex('#c9c1ae'),false,false);
+    mbox(cxm-5,Y,czm-5,cxm+5,Y+.7,czm+5,rim,false,false); mbox(cxm-4.4,Y+.7,czm-4.4,cxm+4.4,Y+.75,czm+4.4,hex('#3a6f84'),false,false);
+    mbox(cxm-1.2,Y,czm-1.2,cxm+1.2,Y+2.2,czm+1.2,rim,false,false); mbox(cxm-.25,Y+2.2,czm-.25,cxm+.25,Y+3.6,czm+.25,hex('#e8f2f6'),false,false);
+    const meadow=[x0+(x1-x0)*.12,z0+(z1-z0)*.56,x0+(x1-x0)*.42,z0+(z1-z0)*.86]; // open lawn (Sheep Meadow)
+    const wood=hex('#6b4a2f'), iron=hex('#25272a'), glow=hex('#f6e7bf');
+    for(const p of paths){ const alongX=(p[2]-p[0])>(p[3]-p[1]); const L0=alongX?p[0]:p[1], L1=alongX?p[2]:p[3];
+      for(let u=L0+12,k=0;u<L1-12;u+=26,k++){ const inPl=(x,z)=>x>pl[0]-2&&x<pl[2]+2&&z>pl[1]-2&&z<pl[3]+2; 
+        if(alongX){ const z=p[3]+1.6; if(!inPl(u,z)){ mbox(u-1,Y,z,u+1,Y+.45,z+.5,wood,false,false); mbox(u-1,Y+.45,z+.42,u+1,Y+.95,z+.5,wood,false,false); parkStats.benches++; }
+          if(k%2===0){ const zl=p[1]-.8; mbox(u-.08,Y,zl-.08,u+.08,Y+4.2,zl+.08,iron,false,false); mbox(u-.25,Y+4.2,zl-.25,u+.25,Y+4.6,zl+.25,glow,false,false); parkStats.lamps++; } }
+        else { const x=p[2]+1.6; if(!inPl(x,u)){ mbox(x,Y,u-1,x+.5,Y+.45,u+1,wood,false,false); mbox(x+.42,Y+.45,u-1,x+.5,Y+.95,u+1,wood,false,false); parkStats.benches++; }
+          if(k%2===0){ const xl=p[0]-.8; mbox(xl-.08,Y,u-.08,xl+.08,Y+4.2,u+.08,iron,false,false); mbox(xl-.25,Y+4.2,u-.25,xl+.25,Y+4.6,u+.25,glow,false,false); parkStats.lamps++; } } } }
+    const inR=(x,z,r,m)=>x>r[0]-m&&x<r[2]+m&&z>r[1]-m&&z<r[3]+m;
+    const blocked=(x,z)=>paths.some(p=>inR(x,z,p,5))||inR(x,z,pond,6)||inR(x,z,pl,8)||inR(x,z,meadow,0);
+    const sp=P.lite?24:18, maxT=P.lite?240:1100, cell=new Map(), ck=(x,z)=>Math.floor(x/sp)*7919+Math.floor(z/sp);
+    for(let t=0;t<60000&&parkTrees.length<maxT;t++){ const x=x0+7+pr()*(x1-x0-14), z=z0+7+pr()*(z1-z0-14); if(blocked(x,z)) continue;
+      let ok=true; for(let a=-1;a<=1&&ok;a++)for(let c=-1;c<=1&&ok;c++){ const L=cell.get(Math.floor(x/sp+a)*7919+Math.floor(z/sp+c)); if(L) for(const q of L) if((q[0]-x)**2+(q[2]-z)**2<sp*sp){ ok=false; break; } }
+      if(!ok) continue; const sc=2.8+pr()*1.0, r=pr(); const tr=[x,Y,z,r,sc]; parkTrees.push(tr); const k=ck(x,z); let L=cell.get(k); if(!L) cell.set(k,L=[]); L.push(tr);
+      // colliders: trunk + canopy core (webs stick in the branches; the hero can land on / bump into them)
+      boxes.push([x-.17*sc,Y,z-.17*sc,x+.17*sc,Y+3.9*sc,z+.17*sc]); boxes.push([x-1.5*sc,Y+3.7*sc,z-1.5*sc,x+1.5*sc,Y+6.2*sc,z+1.5*sc]); }
+    parkStats.trees=parkTrees.length; parkStats.rect=[+x0.toFixed(0),+z0.toFixed(0),+x1.toFixed(0),+z1.toFixed(0)]; }
   // ---------- building mesh with procedural facade shader ----------
-  const bg=new THREE.BufferGeometry();
-  bg.setAttribute('position',new THREE.Float32BufferAttribute(B.pos,3));
-  bg.setAttribute('normal',new THREE.Float32BufferAttribute(B.nrm,3));
-  bg.setAttribute('color',new THREE.Float32BufferAttribute(B.col,3));
-  bg.setAttribute('aF',new THREE.Float32BufferAttribute(B.aF,4));
-  bg.setAttribute('aG',new THREE.Float32BufferAttribute(B.aG,4));
-  bg.setAttribute('aE',new THREE.Float32BufferAttribute(B.aE,3));
-  bg.setIndex(B.idx); bg.computeBoundingSphere();
+  // t46: buildings + props are split into 400 m chunks so the camera and each shadow cascade only draw what they can see (5x map)
+  function chunked(T,attrs,mat,name){ const CH=400, cells=new Map(), nF=T.pos.length/12;
+    for(let f=0;f<nF;f++){ const o=f*12; const k=Math.floor((T.pos[o]+T.pos[o+6])/2/CH)*4099+Math.floor((T.pos[o+2]+T.pos[o+8])/2/CH); let L=cells.get(k); if(!L) cells.set(k,L=[]); L.push(f); }
+    const out=[]; for(const L of cells.values()){ const g=new THREE.BufferGeometry();
+      for(const [nm,sz,an] of attrs){ const src=T[nm], a=new Float32Array(L.length*4*sz); let w=0; for(const f of L){ const o=f*4*sz; for(let q=0;q<4*sz;q++) a[w++]=src[o+q]; } g.setAttribute(an,new THREE.BufferAttribute(a,sz)); }
+      const n=L.length, idx=new Uint32Array(n*6); for(let i=0;i<n;i++){ const b=i*4, j=i*6; idx[j]=b; idx[j+1]=b+1; idx[j+2]=b+2; idx[j+3]=b; idx[j+4]=b+2; idx[j+5]=b+3; }
+      g.setIndex(new THREE.BufferAttribute(idx,1)); g.computeBoundingSphere(); g.computeBoundingBox();
+      const m=new THREE.Mesh(g,mat); m.castShadow=true; m.receiveShadow=true; m.name=name; scene.add(m); out.push(m); }
+    return out; }
   const facadeMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.8,metalness:0,envMapIntensity:1});
   R.setupMat(facadeMat);
   addPatch(facadeMat,s=>patchFacade(s,R,P),'facade'+(P.hq?1:0));
-  const bm=new THREE.Mesh(bg,facadeMat); bm.castShadow=true; bm.receiveShadow=true; bm.name='buildings'; scene.add(bm);
+  const bChunks=chunked(B,[['pos',3,'position'],['nrm',3,'normal'],['col',3,'color'],['aF',4,'aF'],['aG',4,'aG'],['aE',3,'aE']],facadeMat,'buildings'); const bm=bChunks[0];
 
-  const mg=new THREE.BufferGeometry();
-  mg.setAttribute('position',new THREE.Float32BufferAttribute(M.pos,3));
-  mg.setAttribute('normal',new THREE.Float32BufferAttribute(M.nrm,3));
-  mg.setAttribute('color',new THREE.Float32BufferAttribute(M.col,3));
-  mg.setIndex(M.idx);
   const miscMat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.7,metalness:0.1}); R.setupMat(miscMat);
-  const mm=new THREE.Mesh(mg,miscMat); mm.castShadow=true; mm.receiveShadow=true; scene.add(mm);
+  const mChunks=chunked(M,[['pos',3,'position'],['nrm',3,'normal'],['col',3,'color']],miscMat,'props'); const mm=mChunks[0];
 
   // ---------- instanced window surrounds (sills, lintels, jambs) & curtain-wall fins ----------
   const frameMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.62,metalness:0}); R.setupMat(frameMat);
@@ -240,7 +289,8 @@ export function buildCity(scene,G,P,R){
   const S={pos:[],nrm:[],col:[],idx:[]}; const PK={pos:[],nrm:[],col:[],idx:[]};
   const grey=hex('#8f8d88');
   for(const b of blocks){ box(S,b.bx0,0,b.bz0,b.bx1,0.15,b.bz1,grey,null,null,false);
-    if(b.park){ box(PK,b.lx0,0.15,b.lz0,b.lx1,0.32,b.lz1,hex('#3f6b2a'),null,null,false); } }
+    if(b.park&&!b.big){ box(PK,b.lx0,0.15,b.lz0,b.lx1,0.32,b.lz1,hex('#3f6b2a'),null,null,false); } }
+  if(PR) box(PK,PR.x0,0.15,PR.z0,PR.x1,0.32,PR.z1,hex('#3f6b2a'),null,null,false); // t46 big park lawn (covers its inner streets)
   const sg=new THREE.BufferGeometry(); sg.setAttribute('position',new THREE.Float32BufferAttribute(S.pos,3)); sg.setAttribute('normal',new THREE.Float32BufferAttribute(S.nrm,3)); sg.setIndex(S.idx);
   const swMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.85}); R.setupMat(swMat); addPatch(swMat,s=>patchSidewalk(s,G),'sidewalk');
   const sw=new THREE.Mesh(sg,swMat); sw.receiveShadow=true; scene.add(sw);
@@ -266,7 +316,7 @@ export function buildCity(scene,G,P,R){
   // ---------- street trees, lamps, signals ----------
   const trees=[], lamps=[], signals=[];
   const r2=rng(99);
-  for(const b of blocks){
+  for(const b of blocks){ if(b.big) continue;
     // trees along the street sides (not avenues), and lamps along everything
     for(const z of [b.bz0+1.3,b.bz1-1.3]) for(let x=b.bx0+9;x<b.bx1-9;x+=10.5){ if(r2()<(b.park?0.9:0.45)) trees.push([x+(r2()-0.5)*2,0.15,z,r2()]); }
     if(b.park){ for(let k=0;k<60;k++){trees.push([b.lx0+3+r2()*(b.lx1-b.lx0-6),0.32,b.lz0+3+r2()*(b.lz1-b.lz0-6),r2()]);} }
@@ -274,7 +324,10 @@ export function buildCity(scene,G,P,R){
     for(const x of [b.bx0+0.6,b.bx1-0.6]) for(let z=b.bz0+14;z<b.bz1-10;z+=28) lamps.push([x,z,x<(b.bx0+b.bx1)/2?-1:1,1]);
   }
   for(let i=0;i<G.NA;i++)for(let j=0;j<G.NS;j++){ const x=G.avX(i), z=G.stZ(j);
+    if(BP&&i>BP.i0&&i<BP.i1&&j>BP.j0&&j<BP.j1){ for(let k=0;k<4;k++) signals.push([1e5,1e5,k]); continue; }
     signals.push([x-G.AVR/2-0.8,z-G.STR/2-0.8,0],[x+G.AVR/2+0.8,z+G.STR/2+0.8,2],[x+G.AVR/2+0.8,z-G.STR/2-0.8,1],[x-G.AVR/2-0.8,z+G.STR/2+0.8,3]); }
+  { const cx=(G.avX(G.coreA[0])+G.avX(G.coreA[1]))/2, cz=(G.stZ(G.coreS[0])+G.stZ(G.coreS[1]))/2; const dd=(x,z)=>(x-cx)*(x-cx)+(z-cz)*(z-cz);
+    trees.sort((a,b)=>dd(a[0],a[2])-dd(b[0],b[2])); lamps.sort((a,b)=>dd(a[0],a[1])-dd(b[0],b[1])); } // caps keep what's near the core
   const nTrees=Math.min(trees.length,P.maxTrees);
   if(nTrees){
     const trunk=new THREE.CylinderGeometry(0.12,0.2,3.2,7).translate(0,1.6,0);
@@ -296,8 +349,18 @@ export function buildCity(scene,G,P,R){
     const ti=new THREE.InstancedMesh(trunk,tm,nTrees), li=new THREE.InstancedMesh(cg,lm,nTrees), bi=new THREE.InstancedMesh(bgeo,bm2,nTrees);
     const m=new THREE.Matrix4(),q=new THREE.Quaternion(),col=new THREE.Color();
     const pal=['#6f9a3c','#7fa63a','#8fb24a','#5f9450','#a0b040','#55803a','#b0b84a'];
-    for(let k=0;k<nTrees;k++){const t=trees[k];const sc=0.75+t[3]*0.6;q.setFromAxisAngle(new THREE.Vector3(0,1,0),t[3]*20);m.compose(new THREE.Vector3(t[0],t[1],t[2]),q,new THREE.Vector3(sc,sc,sc));ti.setMatrixAt(k,m);li.setMatrixAt(k,m);bi.setMatrixAt(k,m);col.set(pal[Math.floor(t[3]*pal.length)%pal.length]);li.setColorAt(k,col);col.multiplyScalar(.45);bi.setColorAt(k,col);}
+    for(let k=0;k<nTrees;k++){const t=trees[k];const sc=t[4]||0.75+t[3]*0.6;q.setFromAxisAngle(new THREE.Vector3(0,1,0),t[3]*20);m.compose(new THREE.Vector3(t[0],t[1],t[2]),q,new THREE.Vector3(sc,sc,sc));ti.setMatrixAt(k,m);li.setMatrixAt(k,m);bi.setMatrixAt(k,m);col.set(pal[Math.floor(t[3]*pal.length)%pal.length]);li.setColorAt(k,col);col.multiplyScalar(.45);bi.setColorAt(k,col);}
     ti.castShadow=li.castShadow=bi.castShadow=true; ti.receiveShadow=li.receiveShadow=bi.receiveShadow=true; scene.add(ti,li,bi);
+    // t46 park trees: their own mature-tree geometry (~24 m: 13 m trunk, broad canopy of leaf clusters + normal-size leaf cards)
+    if(parkTrees.length){ const pr2=rng(4711); const ptr=new THREE.CylinderGeometry(.42,.78,13.5,9).translate(0,6.75,0); const pb=[], pc=[];
+      for(let k=0;k<9;k++){ const a=k/8*6.283+pr2(), rr=k===8?0:4.2+pr2()*1.6; const g=new THREE.IcosahedronGeometry(k===8?3.6:3.0+pr2()*1.5,1); g.translate(Math.cos(a)*rr,k===8?20.5:15.5+pr2()*3.5,Math.sin(a)*rr); pb.push(g); }
+      for(let k=0;k<220;k++){ const pl=new THREE.PlaneGeometry(1.7,1.7); pl.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pr2()*6,pr2()*6,pr2()*6)));
+        const th=pr2()*6.28, ph=Math.acos(1-2*pr2()*.92), r=.75+pr2()*.3; pl.translate(Math.sin(ph)*Math.cos(th)*r*8,17.2+Math.cos(ph)*r*5.2,Math.sin(ph)*Math.sin(th)*r*8); pc.push(pl); }
+      const pcg=mergeGeometries(pc.map(g=>g.index?g.toNonIndexed():g)), pbg=mergeGeometries(pb.map(g=>g.index?g.toNonIndexed():g));
+      for(const gg of [pcg,pbg]){ const pa=gg.attributes.position, na=gg.attributes.normal, c=new THREE.Vector3(0,17,0), v=new THREE.Vector3(); for(let k=0;k<pa.count;k++){ v.fromBufferAttribute(pa,k).sub(c).normalize(); na.setXYZ(k,v.x,v.y*.8+.2,v.z); } }
+      const n=parkTrees.length, t2=new THREE.InstancedMesh(ptr,tm,n), l2=new THREE.InstancedMesh(pcg,lm,n), b2=new THREE.InstancedMesh(pbg,bm2,n);
+      for(let k=0;k<n;k++){ const t=parkTrees[k], s2=t[4]/3.3; q.setFromAxisAngle(new THREE.Vector3(0,1,0),t[3]*20); m.compose(new THREE.Vector3(t[0],t[1],t[2]),q,new THREE.Vector3(s2,s2,s2)); t2.setMatrixAt(k,m); l2.setMatrixAt(k,m); b2.setMatrixAt(k,m); col.set(pal[Math.floor(t[3]*pal.length)%pal.length]); l2.setColorAt(k,col); b2.setColorAt(k,col.clone().multiplyScalar(.45)); }
+      for(const im of [t2,l2,b2]){ im.castShadow=im.receiveShadow=true; im.computeBoundingSphere&&im.computeBoundingSphere(); } scene.add(t2,l2,b2); }
   }
   const nL=Math.min(lamps.length,P.maxLamps);
   if(nL){
@@ -426,10 +489,11 @@ export function buildCity(scene,G,P,R){
     return {t:best,point:new THREE.Vector3().copy(o).addScaledVector(d,best),normal:n,box:bk};
   }
   function groundY(x,z){ // sidewalk/park height, road 0
+    if(PR&&x>PR.x0&&x<PR.x1&&z>PR.z0&&z<PR.z1) return 0.32;
     const dx=x-G.ax0, dz=z-G.sz0; const ia=Math.round(dx/G.AV_SP), js=Math.round(dz/G.ST_SP);
     const inAv=Math.abs(dx-ia*G.AV_SP)<G.AVR/2 && ia>=0&&ia<G.NA, inSt=Math.abs(dz-js*G.ST_SP)<G.STR/2 && js>=0&&js<G.NS;
     if(inAv||inSt) return 0; if(x<G.xmin||x>G.xmax||z<G.zmin||z>G.zmax) return 0; return 0.15; }
-  return {boxes,query,raycast,groundY,blocks,signals,sigLights,facadeMat,roadMat,swMat,meshes:{bm,mm,road,sw},stats:{...vstats,frames:nFrames,fins:fins.length,boxes:boxes.length,verts:B.pos.length/3+M.pos.length/3,waterTowers:waterTowers.length,trees:nTrees,lamps:nL}};
+  return {boxes,query,raycast,groundY,blocks,signals,sigLights,facadeMat,roadMat,swMat,meshes:{bm,mm,road,sw,chunks:bChunks.length+mChunks.length},stats:{...vstats,frames:nFrames,fins:fins.length,boxes:boxes.length,verts:B.pos.length/3+M.pos.length/3,waterTowers:waterTowers.length,trees:nTrees,lamps:nL,apt:aptStats,park:parkStats,map:[+(G.xmax-G.xmin).toFixed(0),+(G.zmax-G.zmin).toFixed(0)]},park:PR};
 }
 function colorize(g,c){const n=g.attributes.position.count;const a=new Float32Array(n*3);for(let i=0;i<n;i++){a[i*3]=c.r;a[i*3+1]=c.g;a[i*3+2]=c.b;}g.setAttribute('color',new THREE.BufferAttribute(a,3));}
 

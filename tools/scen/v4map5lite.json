@@ -1,0 +1,1 @@
+[["(()=>{const o=APP.OUT;return \"LITE \"+JSON.stringify({buildMs:o.buildMs,map:o.map,apt:o.apt,park:o.park,trees:o.trees,verts:o.verts,lite:o.lite,quality:o.quality})+\" park \"+JSON.stringify(APP.city.park);})()",null]]
