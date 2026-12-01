@@ -461,8 +461,8 @@ export class Hero{
         const s1=wpos(ra[0],new THREE.Vector3()), s2=wpos(fa[0],new THREE.Vector3()), mid=s1.clone().add(s2).multiplyScalar(.5);
         const rd=gp.target.clone().sub(mid).normalize(); const sd=this.shootArm>0?1:-1;
         const haul=mid.clone().addScaledVector(rd,.42-.16*gp.load).add(Lv(0,-.12,0));            // hands on the line in front of the chest, hauling
-        const hip=mid.clone().add(Lv(-sd*.3,-.42,-.05)).addScaledVector(rd,.15);                   // wound up at the hip, away from the target
-        const out=mid.clone().addScaledVector(rd.clone().add(Lv(0,.45,0)).normalize(),.62);       // whipped out and up toward the throw
+        const hip=gp.veh?mid.clone().add(Lv(-sd*.08,.62,-.12)).addScaledVector(rd,.12):mid.clone().add(Lv(-sd*.3,-.42,-.05)).addScaledVector(rd,.15); // car: hauled up overhead; person: wound up at the hip
+        const out=mid.clone().addScaledVector(rd.clone().add(Lv(0,gp.veh?-.35:.45,0)).normalize(),.62);       // car: snapped down-and-forward; person: whipped out and up
         const hp=haul.clone().lerp(hip,wind).lerp(out,heave);
         ik2(ra[0],ra[1],ra[2],hp.clone().addScaledVector(rd,.05),Lv(sd*.3,-.7,-1),w); ik2(fa[0],fa[1],fa[2],hp.clone().addScaledVector(rd,-.06).add(Lv(0,-.03,0)),Lv(-sd*.3,-.7,-1),w);
         if(this.mode==='ground'){ for(const k of [1,-1]){ const th=k>0?B.thigh_l:B.thigh_r, ca=k>0?B.calf_l:B.calf_r, ft=k>0?B.foot_l:B.foot_r; const front=k===sd;

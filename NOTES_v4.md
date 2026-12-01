@@ -318,3 +318,29 @@ Rules: licences CC0/CC-BY only (record author/licence/url/sha256 in CREDITS.md);
 - **Performance (SwiftShader, so only relative):** buildings/props split into 400 m chunks (200 meshes) for frustum + shadow-cascade culling. Street trees capped at 2400 (sorted nearest-the-core first), lamps 2600. Triangles/frame incl. shadow passes: overview 46.5 M, apartment street 45.8 M, park 49.7 M (77 M before chunking). Build 2.05 s (was ~1.0 s). City verts 5.2 M (was 1.4 M). Lite: build 0.99 s, 1.33 M verts.
 - **Keys (t46u "f가 너무 겹쳐서"):** before, F/right-click meant both "web shot" and "slam", and a press while the grab web was still flying became a web shot. Now: **F = web shot only** (ignored while something is held or the grab web is in flight). **X = slam/throw only** (buffered 0.5 s, so a press before the bind fires on bind). Right-click / 웹 button = slam while holding or while the grab web flies, otherwise a web shot. Verified: X pressed with the grab web in flight → throw started 3 frames after bind; F during the grab fired no stray web.
 - Stills: shots/v4/ws4_map5_1_overview.jpg, ws4_map5_2_apartments.jpg, ws4_map5_3_park.jpg, ws4_map5_4_treeswing.jpg (+ _xh with the crosshair drawn at screen centre).
+
+
+## t48 — car 패대기 = lift + hurl (KST 2026-12-01)
+- grab.js `throwForce`: LIFT phase (G.wind 0.5 s) springs the car toward its start point + up to 1.2 m toward the hero + hL = clamp(3.0·(1650/m)^2.2, 0, 3.5) m. ω = 8, damping 1.8ω, gravity compensated. Force capped at 36 kN·(m/1650)^0.5 and applied through the COM (no flip torque).
+  HURL phase (G.heave 0.3 s): velocity target = horizontal camera aim at hurl start × 10·(1650/m)^0.9, vy −1. Force capped at 1.4·Fc. Auto-release at 0.8 s.
+- Scripted attitude during the throw (nose up while lifting, nose down while hurling); extra spin damping on airborne thrown cars, so no endless tumbling.
+- Vehicle ground-impact event (airT > 0.12 s, vy < −2.5) → camera shake.
+- hero.js: vehicle grab pose holds the car overhead, then snaps down-forward.
+- Measured (standing, after a 1 s pull):
+
+| Target | Peak lift | Throw | Other |
+|---|---|---|---|
+| Sedan 1500 kg | 2.33 m | 7.5 m | dir +1.00, rests 0° |
+| Hatch 1250 kg, camera turned 180° | 2.67 m | 16.1 m from its lift point | dir −1.00, goes over the hero, rests 5° |
+| SUV 2000 kg | 1.44 m | 5.8 m | |
+| Van 3000 kg | 0.69 m | 2.3 m | |
+| Bus 13000 kg | 0.32 m | 0.8 m | |
+
+  Overlap >5 cm: 0. Person slam untouched.
+
+## t50 — rooftop black glitch
+- Not reproducible on SwiftShader: 0–0.5% near-black pixels on downtown tall/mid and apartment roofs, AO on or off, camera turned.
+- Hardening:
+  (1) chase camera keeps 0.5 m clearance from city boxes (bulkheads, water towers and parapets could fill the view with dark slabs);
+  (2) camera.near 0.25 in chase view (0.1 in first person) to improve depth precision for GTAO and shadows at far = 4800;
+  (3) tar and glass-tower roof albedo raised from ~0.05–0.13 to 0.16–0.28.

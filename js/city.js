@@ -530,10 +530,10 @@ vec3 interior(vec2 f,vec2 cellSz,vec3 rdL,float rs,float depth){
   if(N.y>.5){ // roof
     float n=fbm2(vWPos.xz*.7);
     float rt=h11(seed*3.7);
-    vec3 rc= rt<.45? mix(vec3(.05,.05,.055),vec3(.13,.12,.11),n) : rt<.75? mix(vec3(.25,.24,.22),vec3(.4,.38,.35),n) : rt<.88? mix(vec3(.06,.1,.035),vec3(.12,.18,.06),n) : mix(vec3(.2,.07,.05),vec3(.3,.12,.08),n);
+    vec3 rc= rt<.45? mix(vec3(.16,.155,.15),vec3(.24,.23,.21),n) : rt<.75? mix(vec3(.25,.24,.22),vec3(.4,.38,.35),n) : rt<.88? mix(vec3(.06,.1,.035),vec3(.12,.18,.06),n) : mix(vec3(.2,.07,.05),vec3(.3,.12,.08),n);
     vec2 rg=fract(vWPos.xz/1.2); rc*=.9+.1*step(.04,rg.x)*step(.04,rg.y);
     diffuseColor.rgb=rc;
-    if(type>2.5&&type<3.5) diffuseColor.rgb=vec3(.07,.075,.08);
+    if(type>2.5&&type<3.5) diffuseColor.rgb=mix(vec3(.2,.21,.22),vec3(.26,.27,.28),n); /* t50: no pitch-black roofs */
     fRough=.95;
   } else if(N.y<-.5){ diffuseColor.rgb=wall*.3;
   } else {

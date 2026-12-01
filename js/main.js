@@ -125,6 +125,7 @@ document.getElementById('bGo').onclick=e=>{e.stopPropagation();help.style.displa
 function toggleQuality(){ if(LITE) return; const nq=QUAL==='ultra'?'high':'ultra'; try{localStorage.setItem('ws_quality',nq);}catch(e){} const u=new URL(location.href); u.searchParams.set('q',nq); location.href=u.toString(); }
 const bQ=document.getElementById('bQ'); if(bQ){ if(LITE) bQ.style.display='none'; else { bQ.textContent=(ULTRA?'울트라':'고화질')+' G'; bQ.onclick=()=>toggleQuality(); } }
 function toggleHelp(){help.style.display=help.style.display==='none'?'block':'none';}
+const camQ=[];
 function toggleCam(){ cam.mode=cam.mode==='chase'?'fp':'chase'; hero.setFP(cam.mode==='fp'); toast(cam.mode==='fp'?'1인칭 시점':'3인칭 추적 시점'); }
 let toastT=0; const toastEl=document.getElementById('toast');
 function toast(s){toastEl.textContent=s;toastEl.style.opacity=1;toastT=1.8;}
@@ -165,6 +166,7 @@ function updateCamera(dt){
   cam.punch*=Math.exp(-3.2*dt);
   const fovT=68+clamp((sp-8)/32,0,1)*20+(hero.mode==='swing'?clamp(hero.stretch*28,0,7):0)*RP.fovPunch+cam.punch*RP.fovPunch;
   cam.fov+=(fovT-cam.fov)*damp(6,dt); camera.fov=clamp(cam.fov,50,108);
+  { const nr=cam.mode==='fp'?.1:.25; if(camera.near!==nr){ camera.near=nr; camera.updateProjectionMatrix(); } } // t50: better depth precision in chase view (GTAO/shadows on high roofs)
   if(cam.mode==='fp'){
     hero.fpYaw=Math.atan2(fwd.x,fwd.z);
     const hp=hero.headPos.clone().add(new THREE.Vector3(0,.06,0)); if(hero.mode==='swing'||hero.mode==='air') hp.copy(hero.pos).add(new THREE.Vector3(0,.68,0));
@@ -187,6 +189,10 @@ function updateCamera(dt){
     // keep the camera out of buildings
     const dir=want.clone().sub(cam.tgt); const L=dir.length(); dir.normalize(); const h=city.raycast(cam.tgt,dir,L+.3);
     if(h) want.copy(cam.tgt).addScaledVector(dir,Math.max(.6,h.t-.35));
+    { // t50: keep 0.5 m clearance from any collider (rooftop bulkheads, water towers, parapets) so the view never sits flush against a dark surface
+      const L2=city.query(want.x-.5,want.z-.5,want.x+.5,want.z+.5,camQ); for(const k of L2){ const b=city.boxes[k], c=.5;
+        if(want.x>b[0]-c&&want.x<b[3]+c&&want.y>b[1]-c&&want.y<b[4]+c&&want.z>b[2]-c&&want.z<b[5]+c){ const pen=[want.x-(b[0]-c),(b[3]+c)-want.x,want.z-(b[2]-c),(b[5]+c)-want.z,(b[4]+c)-want.y]; let mi=0; for(let i=1;i<5;i++) if(pen[i]<pen[mi]) mi=i;
+          if(mi===0) want.x-=pen[0]; else if(mi===1) want.x+=pen[1]; else if(mi===2) want.z-=pen[2]; else if(mi===3) want.z+=pen[3]; else want.y+=pen[4]; } } }
     if(want.y<.5) want.y=.5;
     camera.position.copy(want);
     camera.lookAt(cam.tgt.clone().addScaledVector(fwd,8).addScaledVector(right,swing?0:.55));

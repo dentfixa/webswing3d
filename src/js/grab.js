@@ -10,7 +10,7 @@ const Y=new THREE.Vector3(0,1,0);
 // real-world-ish curb masses (kg)
 export const MASS={hatch:1250,sedan:1500,ev:1800,wagon:1600,taxi:1550,taxi2:1650,police:1900,suv:2000,minivan:2100,pickup:2300,van:3000,truck:7500,bus:13000};
 export function makeGrab({npcs,city,hero,web,P}){
-  const G=P.grab={F:10000,Fmax:22000,vehPerp:.3,airK:.8,slamK:1.5,Fpull:16000,vReel:5,Fthrow:36000,throwExp:.5,wind:.3,heave:.35,throwUp:.26,vThrow:11,airThrow:.3,scrubA:.3,scrubS:.6,mHero:1500,heroAcc:25,omega:7,zeta:.8,reel:6,aMax:60,vMax:14,blend:.35,...(P.grab||{})};
+  const G=P.grab={F:10000,Fmax:22000,vehPerp:.3,airK:.8,slamK:1.5,Fpull:16000,vReel:5,Fthrow:36000,throwExp:.5,wind:.5,heave:.3,liftH:3.0,liftExp:2.2,liftMax:3.5,liftW:8,vThrow:10,vExp:.9,slamDown:1,hurlK:1.4,airThrow:.3,scrubA:.3,scrubS:.6,mHero:1500,heroAcc:25,omega:7,zeta:.8,reel:6,aMax:60,vMax:14,blend:.35,...(P.grab||{})};
   const X=npcs.X; const g=9.81;
   let cur=null; // bound target
   const bodies=[]; // vehicles / peds currently simulated (bound or thrown)
@@ -56,6 +56,7 @@ export function makeGrab({npcs,city,hero,web,P}){
     for(const k of L){ const B=city.boxes[k]; for(const c of corners){ tA.set(c[0]*T.W/2,c[1]*T.H-b.ch,c[2]*T.L/2).applyQuaternion(b.q).add(b.c);
         if(tA.x>B[0]&&tA.x<B[3]&&tA.z>B[2]&&tA.z<B[5]&&tA.y>B[1]&&tA.y<B[4]){ const pen=[tA.x-B[0],B[3]-tA.x,tA.z-B[2],B[5]-tA.z,B[4]-tA.y]; let mi=0; for(let i=1;i<5;i++) if(pen[i]<pen[mi]) mi=i;
           const n=tB.set(mi===0?-1:mi===1?1:0,mi===4?1:0,mi===2?-1:mi===3?1:0); b.c.addScaledVector(n,pen[mi]+.002); const vn=b.vel.dot(n); if(vn<0){ if(-vn>5) impact(b,-vn,'wall'); b.vel.addScaledVector(n,-vn*1.25); b.vel.multiplyScalar(.85); b.w.multiplyScalar(.8); } } } }
+    if(contacts===0) b.airT=(b.airT||0)+h; else { if((b.airT||0)>.12&&b.vel.y<-2.5) impact(b,-b.vel.y,'ground'); b.airT=0; }
     return contacts; }
   const qb=[];
   function syncVeh(b){ const v=b.v; v.root.quaternion.copy(b.q); tA.set(0,-b.ch,0).applyQuaternion(b.q); v.root.position.copy(b.c).add(tA);
@@ -131,7 +132,7 @@ export function makeGrab({npcs,city,hero,web,P}){
     ev.push({e:'bind',kind:b.kind,type:stats.type,m:b.m}); return true; }
   function bindPoint(b,out){ if(b.kind==='veh') return out.copy(b.bindL).applyQuaternion(b.q).add(b.c); return out.copy(b.c).addScaledVector(b.axis,b.along); }
   function release(why){ if(!cur) return; const b=cur.b; b.held=false; b.phase=b.kind==='ped'?'free':'thrown'; if(b.kind==='veh') b.v.state='thrown'; b.rest=0; ev.push({e:'release',why,v:b.vel.length()}); cur=null; }
-  function slam(){ if(!cur||cur.slamT>=0) return false; cur.slamT=0; cur.tdir=null; ev.push({e:'slam'}); return true; }
+  function slam(){ if(!cur||cur.slamT>=0) return false; cur.slamT=0; cur.tdir=null; cur.t0c=null; ev.push({e:'slam'}); return true; }
   // ---------- per-frame ----------
   const IN={held:false,aimD:new THREE.Vector3(0,0,-1)};
   function holdTarget(out){ const H=hero.hand, b=cur.b, fh=tA.copy(IN.aimD).setY(0); if(fh.lengthSq()<1e-4) fh.set(-Math.sin(hero.yaw),0,-Math.cos(hero.yaw)); fh.normalize();
@@ -141,13 +142,19 @@ export function makeGrab({npcs,city,hero,web,P}){
     out.copy(H).addScaledVector(IN.aimD,cur.Lh); if(cur.off) out.addScaledVector(cur.off,Math.exp(-cur.t/G.blend)); return out; }
   // t45 car throw: wind (pull it in hard on the line) -> heave (hero twists and hurls it through the centre of mass) -> let go.
   // Heave force grows with sqrt(mass) (he braces harder for a heavier car) but far slower than the mass, so dv ~ m^-0.5 minus tyre friction: heavier = much shorter.
-  function throwForce(b,heroAir){ const s=cur.slamT, H=hero.hand, Bp=bindPoint(b,new THREE.Vector3());
-    const am=heroAir?1+clamp(hero.vel.length()/40,0,G.airThrow):1;
-    if(s<G.wind){ const f=tE.copy(b.vel).setY(0).multiplyScalar(-b.m*8); const fl=f.length(), c=G.Fpull*1.3*am; if(fl>c) f.multiplyScalar(c/fl); return [f.clone(),b.c.clone()]; } // wind-up: he checks the car's slide so the heave starts from rest
-    if(s<G.wind+G.heave){ if(!cur.tdir){ const fh=tA.copy(IN.aimD).setY(0); if(fh.lengthSq()<1e-4) fh.set(-Math.sin(hero.yaw),0,-Math.cos(hero.yaw)); fh.normalize();
-        cur.tdir=fh.multiplyScalar(Math.cos(G.throwUp)).setY(Math.sin(G.throwUp)).clone(); stats.throwC0=b.c.clone(); stats.pullDisp=b.c.distanceTo(stats.c0); stats.thrown=b; stats.throwDist=0; stats.throwLift=0; stats.throwTilt=0; stats.throwV=0; stats.ty0=b.c.y; }
-      if(b.vel.dot(cur.tdir)>G.vThrow) return [null,null];
-      return [cur.tdir.clone().multiplyScalar(G.Fthrow*Math.pow(b.m/1650,G.throwExp)*am),b.c.clone()]; }
+  // t48 car 패대기: LIFT (spring up to a mass-scaled height, a little up-and-over toward the hero, force capped by the heave strength,
+  // so a bus can't beat gravity) -> HURL (drive it down-and-forward along where the camera aims *now*: turn around and it goes the other way) -> let go.
+  function throwForce(b,heroAir){ const s=cur.slamT, H=hero.hand; const am=heroAir?1+clamp(hero.vel.length()/40,0,G.airThrow):1;
+    if(!cur.t0c){ cur.t0c=b.c.clone(); stats.throwC0=b.c.clone(); stats.pullDisp=b.c.distanceTo(stats.c0); stats.thrown=b; stats.throwDist=0; stats.throwLift=0; stats.throwTilt=0; stats.throwV=0; stats.ty0=b.c.y;
+      stats.aim0=tA.copy(IN.aimD).setY(0).normalize().clone(); cur.hL=clamp(G.liftH*Math.pow(1650/b.m,G.liftExp),0,G.liftMax); stats.liftTarget=cur.hL; stats.tdir=null; }
+    const Fc=G.Fthrow*Math.pow(b.m/1650,G.throwExp)*am;
+    if(s<G.wind){ const toH=tB.subVectors(H,b.c).setY(0); const dl=toH.length(); toH.multiplyScalar(dl>0?Math.min(1.2,dl*.2)/dl:0);
+      const T=tC.copy(cur.t0c).add(toH); T.y+=cur.hL; const w=G.liftW;
+      const f=tE.subVectors(T,b.c).multiplyScalar(w*w).addScaledVector(b.vel,-1.8*w).multiplyScalar(b.m); f.y+=b.m*g; if(f.y<0) f.y=0;
+      const fl=f.length(); if(fl>Fc) f.multiplyScalar(Fc/fl); return [f.clone(),b.c.clone()]; }
+    if(s<G.wind+G.heave){ if(!cur.tdir){ const fh=tA.copy(IN.aimD).setY(0); if(fh.lengthSq()<1e-4) fh.set(-Math.sin(hero.yaw),0,-Math.cos(hero.yaw)); fh.normalize(); cur.tdir=fh.clone(); stats.tdir=fh.clone(); }
+      const vH=G.vThrow*Math.pow(1650/b.m,G.vExp); const vd=tB.copy(cur.tdir).multiplyScalar(vH); vd.y=-G.slamDown;
+      const f=tE.subVectors(vd,b.vel).multiplyScalar(b.m/.12); const fl=f.length(), Fh=Fc*G.hurlK; if(fl>Fh) f.multiplyScalar(Fh/fl); return [f.clone(),b.c.clone()]; }
     return [null,null]; }
   function pose(){ if(!cur) return null; const b=cur.b, s=cur.slamT, veh=b.kind==='veh';
     const ph=s<0?0:veh?(s<G.wind?.5*s/G.wind:.5+.5*clamp((s-G.wind)/G.heave,0,1)):clamp(s,0,1);
@@ -169,7 +176,12 @@ export function makeGrab({npcs,city,hero,web,P}){
           const cap=(b.kind==='veh'?G.Fpull:G.F)*(heroAir?1+clamp(hero.vel.length()/25,0,G.airK):1)*(cur.slamT>=0?G.slamK:1);
           { const al=a.length(), am=G.aMax; if(al>am) a.multiplyScalar(am/al); const vl=b.vel.length(); if(vl>G.vMax){ const ad=a.dot(b.vel)/vl; if(ad>0) a.addScaledVector(b.vel,-ad/vl); } } /* arm speed: <=60 m/s^2; the web stops speeding a body up past 14 m/s */ F=a.multiplyScalar(b.m); if(b.kind==='veh'){ /* a car is pulled like on a rope: tension only along the line toward the hand (slack inside reel length), plus a weak sideways whip */ const rd=tD.subVectors(H,Bp); const rl=rd.length(); rd.divideScalar(rl||1); const fa=F.dot(rd); const perp=tE.copy(F).addScaledVector(rd,-fa).multiplyScalar(G.vehPerp); perp.y=0; /* t45: reel it in at up to vReel, easing off near the hero; the line can also check it (brake) so it stops in front of him */ const vin=b.vel.dot(rd), vdes=clamp((rl-cur.Lmin)*1.5,0,G.vReel); F.copy(rd).multiplyScalar(b.m*(vdes-vin)*6).add(perp); } const fl=F.length(); const capE=Math.min(cap,G.Fmax); if(fl>capE) F.multiplyScalar(capE/fl); cur.strain=fl>Math.min(cap,G.Fmax)?cur.strain+h:Math.max(0,cur.strain-h*2);
           if(F.length()>stats.peakF) stats.peakF=F.length(); Fp=Bp; Fsum=F; ropeDir=tB.subVectors(H,Bp).normalize().clone(); }
-        if(b.kind==='veh') stepVeh(b,h,F,Fp); else stepPed(b,h,F); }
+        if(b.kind==='veh'){ stepVeh(b,h,F,Fp);
+          if(cur&&cur.b===b&&cur.slamT>=0&&cur.t0c){ // the hero holds the car's attitude: nose/side tips up while hoisting, then pitches down into the slam (no free somersault)
+            const ax=tC.subVectors(H,b.c).setY(0); if(ax.lengthSq()>1e-4){ ax.normalize(); ax.set(-ax.z,0,ax.x); } const lift=cur.slamT<G.wind; const wt=ax.multiplyScalar(lift?.6:-1.1*(cur.tdir?Math.sign(cur.tdir.dot(tD.subVectors(b.c,H).setY(0)))||1:1));
+            b.w.lerp(wt,1-Math.exp(-10*h)); }
+          else if(b.phase==='thrown'&&(b.airT||0)>0) b.w.multiplyScalar(Math.exp(-3*h)); }
+        else stepPed(b,h,F); }
       if(Fsum&&heroAir){ const ac=Math.min(G.heroAcc,Fsum.length()/G.mHero); hero.vel.addScaledVector(tA.copy(Fsum).normalize(),-ac*h); }
     }
     for(const b of bodies){ if(b.kind==='veh'){ syncVeh(b); vehVsVeh(b); vehVsPeds(b); syncVeh(b); const up=Y.clone().applyQuaternion(b.q); const tilt=Math.acos(clamp(up.y,-1,1)); if(tilt>b.maxTilt) b.maxTilt=tilt;
